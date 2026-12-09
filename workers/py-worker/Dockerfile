@@ -7,7 +7,7 @@
 #   https://hub.docker.com/_/python/tags?name=3.12-slim
 # 依赖锁文件 requirements.lock 针对 Linux / 最低支持版本 CPython 3.10 生成（因此可在 3.10~3.12 上安装），更新方式见 README。
 
-FROM python:3.12-slim@sha256:12316debbfb86890f6b2d825820612741ba527ad5a44e3902759141d572bfe8f AS base
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \

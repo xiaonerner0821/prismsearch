@@ -6,7 +6,7 @@ Thank you for considering contributing to PrismSearch! This guide will help you 
 ## Development Setup
 
 1. **Prerequisites**: Node.js 22.19+ (required by `engines` in `package.json`) and Git.
-   Python 3.10+ is also needed if you work on the Python Worker
+   Python 3.12+ is also needed if you work on the Python Worker
 2. **Clone and install**:
    ```bash
    git clone https://github.com/xiaonerner0821/prismsearch.git

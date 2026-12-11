@@ -59,10 +59,11 @@ For Docker, see the `with-workers` profile in [`docker/docker-compose.yml`](../.
 
 ## Dependency lock
 
-The Docker image installs dependencies from `requirements.lock` (hashed, targeting Linux and the lowest supported CPython, 3.10). Regenerate it after changing dependencies in `pyproject.toml`:
+The Docker image installs dependencies from `requirements.lock` (hashed, targeting Linux and the lowest supported CPython, 3.12). The lock must be resolved at the `requires-python` floor, and it must use **`--upgrade`**: `uv pip compile` treats an existing output file as a set of version preferences, so without `--upgrade` it never moves to newer releases (which is how the shipped lock stayed on a vulnerable `soupsieve 2.10`). Regenerate it after changing dependencies in `pyproject.toml`:
 
 ```bash
-uv pip compile pyproject.toml --generate-hashes --python-version 3.10 --python-platform linux -o requirements.lock
+uv pip compile pyproject.toml --generate-hashes --python-version 3.12 --python-platform linux --upgrade --no-cache -o requirements.lock
+uvx --from pip-audit pip-audit --require-hashes -r requirements.lock   # same audit the release pipeline runs
 ```
 
 ## Implementation notes

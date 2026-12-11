@@ -1,4 +1,4 @@
-﻿# PrismSearch GitHub 仓库初始化脚本（与 setup-github.sh 功能相同）
+# PrismSearch GitHub 仓库初始化脚本（与 setup-github.sh 功能相同）
 #
 # 作用（均可重复执行，已存在则更新）：
 #   1. 创建 / 更新 issue 与 PR 标签（labeler、release-drafter、dependabot、stale、ISSUE_TEMPLATE 用到的全部标签）
@@ -152,8 +152,8 @@ Invoke-ApiJson 'main 分支保护' 'PUT' "repos/$Repo/branches/main/protection" 
       "测试 (macos-latest / Node 24)",
       "TS Worker (Node 22)",
       "TS Worker (Node 24)",
-      "Python Worker (3.10)",
       "Python Worker (3.12)",
+      "Python Worker (3.13)",
       "secret-scan",
       "镜像构建 (主服务)",
       "镜像构建 (TS Worker)",

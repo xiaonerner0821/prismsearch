@@ -128,7 +128,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.12']
+        # Python 3.10 已于 2026-10 结束安全支持，且 soupsieve 的修复版要求 >=3.11.5；
+        # 下限对齐 Dockerfile 的 python:3.12-slim 与 pyproject 的 requires-python
+        python: ['3.12', '3.13']
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

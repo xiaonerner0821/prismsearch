@@ -6,7 +6,7 @@
 ## 开发环境搭建
 
 1. **前置条件**：Node.js 22.19+（`package.json` 的 `engines` 要求）和 Git。
-   如需改动 Python Worker，还需要 Python 3.10+
+   如需改动 Python Worker，还需要 Python 3.12+
 2. **克隆并安装**：
    ```bash
    git clone https://github.com/xiaonerner0821/prismsearch.git

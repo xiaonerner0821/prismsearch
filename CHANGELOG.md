@@ -5,6 +5,16 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.1] - 2026-12-11
+
+> 0.4.0 的 tag 已推送，但发布流水线在 `verify` 阶段的依赖审计失败，npm 上从未发布 0.4.0（镜像、GitHub Release 同样未生成）；按「不复用已公开 tag」的规则，本次以 0.4.1 发布同一批功能并附带下面的依赖修复。
+
+### 修复
+
+- py-worker 依赖审计：`trafilatura` 2.3.1 → 2.4.0（不再依赖 `lxml-html-clean`，`lxml` 升到 6.2.1），`soupsieve` 2.10 → 4.1.4，`curl-cffi` 0.17.1、`dateparser` 1.5.1 等随锁文件一并更新；`pip-audit --require-hashes` 现在报告无已知漏洞
+- **Python Worker 最低版本提高到 3.12**（`requires-python`、锁文件解析下限、CI 矩阵 `3.12` / `3.13`、必需检查列表与文档同步）：`soupsieve` 的修复版要求 CPython ≥3.11.5，而 3.10 已于 2026-10 结束安全支持。TS Worker 与主服务不受影响
+- 依赖锁定流程补上 `--upgrade --no-cache`：`uv pip compile` 会把已存在的输出文件当作版本偏好，不加 `--upgrade` 就永远升级不到新版本，这正是锁文件长期停留在带 CVE 的 `soupsieve 2.10` 的原因；py-worker 中英文 README 已写明并附 `pip-audit` 复核命令
+
 ## [0.4.0] - 2026-12-11
 
 ### 新增
@@ -219,7 +229,8 @@
 - 代理池，支持轮询与失败冷却
 - Docker 多阶段构建与 docker-compose 编排
 
-[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...HEAD
+[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.1...v0.3.2

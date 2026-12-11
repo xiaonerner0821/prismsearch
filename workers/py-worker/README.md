@@ -59,10 +59,11 @@ Docker 部署见 [`docker/docker-compose.yml`](../../docker/docker-compose.yml) 
 
 ## 依赖锁定
 
-Docker 镜像按 `requirements.lock`（带 hash，针对 Linux / 最低支持版本 CPython 3.10）安装依赖。锁文件必须按 `requires-python` 的下限解析，否则在低版本上装不上（例如按 3.12 解析会引入要求 3.11+ 的包）。修改 `pyproject.toml` 的依赖后重新生成：
+Docker 镜像按 `requirements.lock`（带 hash，针对 Linux / 最低支持版本 CPython 3.12）安装依赖。锁文件必须按 `requires-python` 的下限解析，否则在低版本上装不上；反过来，**必须显式 `--upgrade`**：`uv pip compile` 会把已存在的输出文件当成版本偏好，不加 `--upgrade` 就永远升级不到新版本（线上曾因此长期停留在带 CVE 的 `soupsieve 2.10`）。修改 `pyproject.toml` 的依赖后这样重新生成：
 
 ```bash
-uv pip compile pyproject.toml --generate-hashes --python-version 3.10 --python-platform linux -o requirements.lock
+uv pip compile pyproject.toml --generate-hashes --python-version 3.12 --python-platform linux --upgrade --no-cache -o requirements.lock
+uvx --from pip-audit pip-audit --require-hashes -r requirements.lock   # 发布流水线用同一份审计
 ```
 
 ## 实现要点

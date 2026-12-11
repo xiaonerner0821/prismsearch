@@ -21,7 +21,7 @@
 ```json
 {
   "status": "ok",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "capabilities": ["http", "browser"],
   "inFlight": 2,
   "maxConcurrency": 8

@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ tools: new Map<string, (...args: any[]) => any>(), web: vi.fn(), image: vi.fn(), fetch: vi.fn(), wechat: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  tools: new Map<string, (...args: any[]) => any>(),
+  web: vi.fn(),
+  image: vi.fn(),
+  video: vi.fn(),
+  fetch: vi.fn(),
+  fetchImage: vi.fn(),
+  fetchVideo: vi.fn(),
+  wechat: vi.fn(),
+  list: vi.fn(),
+}));
 vi.mock('@modelcontextprotocol/server', () => ({ McpServer: class { registerTool(name: string, _config: unknown, handler: (...args: any[]) => any) { mocks.tools.set(name, handler); } } }));
 vi.mock('../../src/tools/web-search.js', () => ({ handleWebSearch: mocks.web }));
 vi.mock('../../src/tools/image-search.js', () => ({ handleImageSearch: mocks.image }));
+vi.mock('../../src/tools/video-search.js', () => ({ handleVideoSearch: mocks.video }));
+vi.mock('../../src/tools/fetch-image.js', async original => ({ ...(await original<typeof import('../../src/tools/fetch-image.js')>()), handleFetchImage: mocks.fetchImage }));
+vi.mock('../../src/tools/fetch-video.js', async original => ({ ...(await original<typeof import('../../src/tools/fetch-video.js')>()), handleFetchVideo: mocks.fetchVideo }));
 vi.mock('../../src/tools/wechat-search.js', () => ({ handleWechatSearch: mocks.wechat }));
 vi.mock('../../src/tools/list-engines.js', () => ({ handleListEngines: mocks.list }));
 vi.mock('../../src/tools/fetch-page.js', async original => ({ ...(await original<typeof import('../../src/tools/fetch-page.js')>()), handleFetchPage: mocks.fetch }));
@@ -17,17 +30,35 @@ afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMoc
 const ctx = () => ({ mcpReq: { signal: new AbortController().signal, notify: vi.fn().mockResolvedValue(undefined) } });
 
 describe('MCP 核心工具', () => {
-  it.each([['web_search', 'web'], ['image_search', 'image'], ['fetch_page', 'fetch'], ['wechat_search', 'wechat'], ['list_engines', 'list']] as const)('%s 封装成功结果并脱敏未知异常', async (name, key) => {
+  it.each([
+    ['web_search', 'web'],
+    ['image_search', 'image'],
+    ['video_search', 'video'],
+    ['fetch_page', 'fetch'],
+    ['fetch_image', 'fetchImage'],
+    ['fetch_video', 'fetchVideo'],
+    ['wechat_search', 'wechat'],
+    ['list_engines', 'list'],
+  ] as const)('%s 封装成功结果并脱敏未知异常', async (name, key) => {
     const rt = await runtime(); createMcpServer(new RuntimeHolder(rt));
-    mocks[key].mockReturnValue({ results: [], test: true });
+    const payload = { results: [], test: true };
+    const unwraps = key === 'fetchImage' || key === 'fetchVideo';
+    mocks[key].mockReturnValue(unwraps ? { result: payload } : payload);
     const result = await mocks.tools.get(name)!({ query: 'q', url: 'https://example.test/' }, ctx());
-    expect(result.structuredContent).toEqual({ results: [], test: true });
+    expect(result.structuredContent).toEqual(payload);
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
     mocks[key].mockImplementationOnce(() => { throw new Error('secret internal path/token'); });
     const failure = await mocks.tools.get(name)!({}, ctx());
     expect(failure.isError).toBe(true);
     expect(failure.content[0].text).not.toContain('secret');
     expect(JSON.parse(failure.content[0].text).error).toBe('内部错误，请查看服务端日志');
+  });
+  it('fetch_image / fetch_video 带图片时返回 image 内容块', async () => {
+    const rt = await runtime(); createMcpServer(new RuntimeHolder(rt));
+    mocks.fetchImage.mockReturnValue({ result: { bytes: 3 }, image: { data: 'AAA', mimeType: 'image/png' } });
+    const result = await mocks.tools.get('fetch_image')!({ url: 'https://example.test/a.png' }, ctx());
+    expect(result.content[0]).toEqual({ type: 'image', data: 'AAA', mimeType: 'image/png' });
+    expect(result.structuredContent).toEqual({ bytes: 3 });
   });
   it('已知错误保留 code/retryAfter，工具层全局限流', async () => {
     const rt = await runtime({ security: { rateLimit: { enabled: true, maxRequests: 1, windowMs: 1000 } } }, { toolLevelRateLimit: true });

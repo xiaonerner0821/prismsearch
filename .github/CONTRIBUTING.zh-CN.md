@@ -16,7 +16,7 @@
 3. **编译**：`npm run build`
 4. **测试**：`npm test`
 5. **开发模式**：`npm run dev`（监听模式）
-6. **发布前自检**（可选）：`npm run selfcheck`——先构建，再检查 shebang、`--version`、必需文件，并经 stdio 握手确认 5 个工具齐全
+6. **发布前自检**（可选）：`npm run selfcheck`——先构建，再检查 shebang、`--version`、必需文件，并经 stdio 握手确认 8 个工具齐全
 
 下文命令以 macOS / Linux shell 为准，Windows 的差异单独注明。
 

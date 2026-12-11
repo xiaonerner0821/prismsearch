@@ -16,7 +16,7 @@ Thank you for considering contributing to PrismSearch! This guide will help you 
 3. **Build**: `npm run build`
 4. **Test**: `npm test`
 5. **Dev mode**: `npm run dev` (watch mode)
-6. **Pre-release self-check** (optional): `npm run selfcheck` — builds, then checks the shebang, `--version`, required files and an MCP stdio handshake listing all 5 tools
+6. **Pre-release self-check** (optional): `npm run selfcheck` — builds, then checks the shebang, `--version`, required files and an MCP stdio handshake listing all 8 tools
 
 Commands below use macOS / Linux shell syntax; Windows notes are given inline.
 

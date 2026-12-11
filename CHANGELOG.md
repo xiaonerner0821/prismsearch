@@ -5,7 +5,20 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.4.0] - 2026-12-11
+
+### 新增
+
+- 工具 `video_search`：百度、搜狗视频竖版的多引擎视频搜索，返回标题、时长、封面、来源站点、发布时间与视频页面地址；百度支持 `pn` 翻页（每页 10 条，`count` 超过 10 条时自动拼多页去重），搜狗视频无法翻页，请求第 2 页时返回第 1 页结果并在 `warnings` 里说明。视频搜索有独立的统计与熔断，与网页、图片互不影响
+- 工具 `fetch_image`：把图片本体取回来，`format=image` 时作为 MCP image 内容块返回（png / jpeg / gif / webp，客户端可直接渲染），另有 `data-uri` 与 `metadata` 两种返回形式，并可用 `savePath` 落盘；默认上限 8MB、硬上限 20MB，建连与重定向逐跳做 SSRF 校验，按真实文件头判断格式而不是 `Content-Type`，拒绝可内嵌脚本的 SVG
+- 工具 `fetch_video`：解析视频页元数据（标题、简介、封面、时长、上传日期、来源站点），并发现页面里已经公开的媒体地址（`direct` / `hls` / `dash` / `embed`，`via` 标明来源）；`mode=download` 时可把第一个直链流式下载到本地（默认上限 50MB、硬上限 500MB）。只列出公开地址，不解密、不绕过登录 / 付费 / 签名校验，流清单（m3u8 / mpd）不下载
+- 图片格式嗅探（`src/fetcher/image-info.ts`）与视频元数据提取（`src/fetcher/video-info.ts`）：前者按文件头识别 png / jpeg / gif / webp / bmp 等格式并读出尺寸，后者按 Open Graph / Twitter Card → JSON-LD `VideoObject` → `video` / `source` 标签 → 页面脚本的顺序提取媒体地址
+- 新增 `src/engines/baidu/baidu-video.ts`、`src/engines/sogou/sogou-video.ts` 两个视频竖版引擎，以及 `src/utils/download.ts` 的流式下载与落地路径解析
+
+### 变更
+
+- `list_engines` 为支持视频搜索的引擎新增 `supportsVideoSearch`、`videoStats` 与 `videoCapabilities`（当前只有 `paging`，声明视频竖版能否翻页）；网页、图片、视频三套统计与熔断分开展示
+- `video_search` 请求第 2 页及以后时，自动选引擎会把能翻页的引擎排在前面，避免降级到只会重复第 1 页的引擎
 
 ## [0.3.3] - 2026-10-30
 
@@ -206,7 +219,8 @@
 - 代理池，支持轮询与失败冷却
 - Docker 多阶段构建与 docker-compose 编排
 
-[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.3...HEAD
+[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/xiaonerner0821/prismsearch/releases/tag/v0.3.1

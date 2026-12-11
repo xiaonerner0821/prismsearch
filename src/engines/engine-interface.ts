@@ -93,6 +93,53 @@ export interface ImageSearchResponse {
   warnings?: string[];
 }
 
+// ===== 视频搜索接口 =====
+
+// 视频搜索请求参数
+export interface VideoSearchRequest {
+  query: string;                          // 搜索关键词
+  engine?: string;                        // 指定引擎名
+  count?: number;                         // 结果数量（默认10）
+  page?: number;                          // 页码（默认1）
+  /** 取消信号；不参与缓存 key */
+  signal?: AbortSignal;
+}
+
+// 单条视频搜索结果
+export interface VideoSearchResult {
+  title: string;           // 视频标题
+  /**
+   * 视频所在页面地址。交给 fetch_video / fetch_page 可继续解析直链；
+   * 百度的结果经过 /link?url= 跳转，两者都会自动跟随重定向
+   */
+  url: string;
+  thumbnailUrl: string;    // 封面图URL
+  /** 来源站点（如「哔哩哔哩」/ bilibili）；引擎给出时填充 */
+  siteName?: string;
+  /** 时长原文，如 "11:42" */
+  duration?: string;
+  /** 时长（秒）；由 duration 换算得来 */
+  durationSeconds?: number;
+  /** 简介 / 描述 */
+  description?: string;
+  /** 发布时间原文（如 "27天前"、"2025-02-10"），不做归一化 */
+  publishedAt?: string;
+  position: number;        // 排序位置
+  source: string;          // 来源引擎名
+}
+
+// 视频搜索响应
+export interface VideoSearchResponse {
+  results: VideoSearchResult[];
+  engine: string;          // 实际使用的引擎
+  searchTime: number;      // 搜索耗时(ms)
+  cached: boolean;         // 是否来自缓存
+  page: number;
+  hasMore: boolean;
+  /** 给调用方的提示（引擎不支持翻页 / 已降级等） */
+  warnings?: string[];
+}
+
 // ===== 引擎状态 =====
 
 // 引擎状态
@@ -118,11 +165,17 @@ export interface SearchProvider {
   isImageAvailable?(): boolean;
   /** 图片搜索的统计（成功率、延迟等）；未实现时视同 getStatus() */
   getImageStatus?(): EngineStatus;
+  // 视频搜索（可选，与图片一样有独立的熔断与统计）
+  videoSearch?(request: VideoSearchRequest): Promise<VideoSearchResponse>;
+  /** 视频搜索是否可用（独立熔断）；未实现时视同 isAvailable() */
+  isVideoAvailable?(): boolean;
+  /** 视频搜索的统计；未实现时视同 getStatus() */
+  getVideoStatus?(): EngineStatus;
   /**
    * 真正发请求前申请执行名额（熔断器 half-open 状态只放行一个探测）。
    * 返回 false 表示熔断中，调用方应跳过该引擎。未实现时视为恒放行。
    */
-  tryAcquire?(kind: 'web' | 'image'): boolean;
+  tryAcquire?(kind: 'web' | 'image' | 'video'): boolean;
 }
 
 /** 引擎拿到的页面里解析不出结果，且页面也不像「真的没有结果」——多半是反爬或页面改版 */

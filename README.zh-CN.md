@@ -28,7 +28,7 @@ PrismSearch 一条命令就能补上这项能力：
 
 - **零账号、零 API Key 开箱即用**：默认启用的 Bing、百度等引擎直接抓取公开结果页，不需要注册任何服务；开启浏览器抓取（`fetcher.browser.enabled: true`，需 Playwright）后 Google 也无需 Key；有 Brave / Google API Key 时会自动用上，更稳定
 - **不挑模型、不挑客户端**：标准 MCP 协议，Claude Code、DeepSeek Harness、Cursor、VS Code、Cline 等支持 MCP 的客户端都能用
-- **不只是搜索**：`fetch_page` 读取网页 / PDF 正文（Markdown 输出，支持分段读取长文），`wechat_search` 搜微信公众号文章，补齐「搜到了但读不了」的另一半
+- **不只是搜索**：`fetch_page` 读取网页 / PDF 正文（Markdown 输出，支持分段读取长文），`wechat_search` 搜微信公众号文章，`fetch_image` / `fetch_video` 把图片本体和视频地址取回来，补齐「搜到了但读不了」的另一半
 - **国内网络友好**：百度、搜狗、360、微信等中文源开箱可用，某个引擎被墙或被限流时自动降级到下一个
 - **结果干净**：自动去除搜索引擎插入的推广广告，详见下方「去广告」
 
@@ -48,13 +48,15 @@ claude mcp add prismsearch -- npx -y prismsearch
 ## 特性
 
 - **9 个搜索源**：Google、Bing、百度、Brave、DuckDuckGo、Yandex、搜狗、360 搜索，以及微信公众号文章——可扩展的引擎插件系统
-- **5 个 MCP 工具**：`web_search`、`image_search`、`fetch_page`、`wechat_search`、`list_engines`
+- **8 个 MCP 工具**：`web_search`、`image_search`、`video_search`、`fetch_page`、`fetch_image`、`fetch_video`、`wechat_search`、`list_engines`
 - **双传输模式**：stdio（本地）和 Streamable HTTP（远程）MCP 传输
 - **智能引擎选择**：根据可用性、延迟、成功率和语言匹配自动选择最佳引擎，支持跨源降级
 - **Google 三策略编排**：Custom Search API → 浏览器渲染 → 纯 HTTP，自动降级并记忆成功策略
 - **搜索结果去广告**：自动剔除百度推广、Bing / Google / DuckDuckGo 赞助结果、360 / 搜狗推广位等广告，不占用返回条数；落地链接带付费投放追踪参数的漏网广告也会再过滤一遍
 - **网页抓取**：抓取 URL 内容并转换为 HTML、纯文本或 Markdown；可选 Playwright 渲染应对 JS 重页面
 - **图片搜索**：多引擎图片搜索，支持尺寸/类型过滤与 base64 缩略图
+- **视频搜索**：百度、搜狗的视频竖版搜索，返回标题、时长、封面、来源与视频页面地址
+- **图片与视频抓取**：`fetch_image` 把图片取回成 MCP image 内容块（也可 data URI、仅元数据或落盘），`fetch_video` 解析视频页元数据、发现公开的媒体地址并可按需下载直链
 - **缓存机制**：可配置 TTL 与 LRU 淘汰，后端可选 `cache.backend: sqlite | memory | redis`（默认 SQLite）
 - **安全防护**：SSRF 防护、速率限制、域名白/黑名单、远程模式可选 Bearer 鉴权
 - **热更新**：配置文件监听，自动重载
@@ -100,8 +102,11 @@ flowchart LR
   subgraph Tools["工具层 src/tools"]
     WS["web_search"]
     IS["image_search"]
+    VS["video_search"]
     WX["wechat_search"]
     FP["fetch_page"]
+    FI["fetch_image"]
+    FV["fetch_video"]
     LE["list_engines"]
   end
 
@@ -110,7 +115,7 @@ flowchart LR
     Chain["降级链 · 聚合 RRF<br/>去重 · 去广告"]
   end
 
-  Engines["引擎适配器 src/engines<br/>Google · Bing · Brave · 百度 · DDG<br/>Yandex · 搜狗 · 360 · 搜狗微信"]
+  Engines["引擎适配器 src/engines<br/>Google · Bing · Brave · 百度 · DDG<br/>Yandex · 搜狗 · 360 · 搜狗微信<br/>视频竖版：百度 · 搜狗"]
   Cache[("缓存 src/cache<br/>sqlite / memory / redis")]
 
   subgraph Fetch["抓取 src/fetcher"]
@@ -123,15 +128,19 @@ flowchart LR
 
   Client --> Stdio & Http
   Stdio & Http --> Tools
-  WS & IS --> Sel --> Chain --> Engines
+  WS & IS & VS --> Sel --> Chain --> Engines
   WX --> Engines
   LE -. 状态 .-> Sel
-  WS & IS & WX & FP -. 读写 .-> Cache
-  FP --> SSRF --> HF & BF & WK
+  WS & IS & VS & WX & FP & FI & FV -. 读写 .-> Cache
+  FP --> SSRF
+  FI & FV --> SSRF
+  SSRF --> HF & BF & WK
   HF & BF & WK --> EX
 ```
 
 stdio 模式只有一个客户端，限流在工具层执行；HTTP 模式在传输层按客户端分桶限流。`fetch_page` 的 Worker 委派由 `workers.useFor` 决定，所有 Worker 不可用时回落到本地抓取器；Worker 返回的最终地址会再经过一次 SSRF 校验。
+
+`video_search` 与 `image_search` 共用同一套骨架（缓存 → 并发请求合并 → 引擎亲和 → 降级链 → 去重 → 重新编号），只是网页、图片、视频三种搜索的熔断与统计各自独立。`fetch_image` / `fetch_video` 和 `fetch_page` 一样，目标地址先过 SSRF 防护（建连校验 + 逐跳校验）；其中 `fetch_image` 的 `savePath` 与 `fetch_video` 的 `mode=download` 会写本地文件，因此这两个工具不是只读工具。
 
 ## 环境要求
 
@@ -206,16 +215,16 @@ dsh-plugin-prismsearch
 
 ### 引擎能力一览
 
-| 引擎 | 网页 | 图片 | 方式 | 默认 | 说明 |
-| --- | --- | --- | --- | --- | --- |
-| Google | ✅ | ✅ | API / 浏览器渲染 / HTTP | 开启 | 配置 Custom Search API 最稳定；纯 HTTP 常被 JS 墙拦截 |
-| Bing | ✅ | ✅ | HTTP 抓取 | 开启 | |
-| Brave | ✅ | ✅ | 官方 API | 开启 | 需要 `BRAVE_API_KEY`，未配置时自动跳过 |
-| 百度 | ✅ | ✅ | HTTP 抓取 / JSON 接口 | 开启 | 中文内容 |
-| DuckDuckGo | ✅ | — | HTTP 抓取 | 关闭 | 频繁请求会触发人机验证 |
-| Yandex | ✅ | — | HTTP 抓取 | 关闭 | |
-| 搜狗 | ✅ | — | HTTP 抓取 | 关闭 | 中文内容 |
-| 360 搜索 | ✅ | — | HTTP 抓取 | 关闭 | 中文内容 |
+| 引擎 | 网页 | 图片 | 视频 | 方式 | 默认 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Google | ✅ | ✅ | — | API / 浏览器渲染 / HTTP | 开启 | 配置 Custom Search API 最稳定；纯 HTTP 常被 JS 墙拦截 |
+| Bing | ✅ | ✅ | — | HTTP 抓取 | 开启 | |
+| Brave | ✅ | ✅ | — | 官方 API | 开启 | 需要 `BRAVE_API_KEY`，未配置时自动跳过 |
+| 百度 | ✅ | ✅ | ✅ | HTTP 抓取 / JSON 接口 | 开启 | 中文内容；视频竖版支持翻页 |
+| DuckDuckGo | ✅ | — | — | HTTP 抓取 | 关闭 | 频繁请求会触发人机验证 |
+| Yandex | ✅ | — | — | HTTP 抓取 | 关闭 | |
+| 搜狗 | ✅ | — | ✅ | HTTP 抓取 | 关闭 | 中文内容；视频竖版不支持翻页 |
+| 360 搜索 | ✅ | — | — | HTTP 抓取 | 关闭 | 中文内容 |
 
 #### 各引擎参数支持（网页搜索）
 
@@ -234,6 +243,8 @@ dsh-plugin-prismsearch
 | 360 搜索 | — | — | — | `adv_t=d/w/m/y` | `pn` | 固定每页 10 条，本地截断 |
 
 图片搜索：Google（`gl` / `hl` / `safe`，尺寸与类型走 `tbs`）、Bing（`setlang`、`safesearch=strict`，尺寸与类型走 `qft`）、Brave（`country` / `search_lang` / `safesearch`；接口本身不支持分页，按页从最多 200 条中切片）、百度（尺寸走 `z`，GIF 走 `ic`；不支持区域 / 语言 / 安全搜索）。
+
+视频搜索用的是同一批引擎的**视频竖版**（当前支持百度、搜狗）。视频竖版的可用参数比网页搜索少得多，实际生效的只有 `count` 与 `page`：百度视频走 `/sf/vsearch?pd=video`，支持 `pn` 翻页，每页 10 条，`count` 超过 10 条时自动拼多页去重；搜狗视频（`v.sogou.com/v`）无法翻页，请求第 2 页时返回的仍是第 1 页，并在 `warnings` 里说明。图片、视频、网页三种搜索的熔断与统计互相独立，`list_engines` 分别用 `stats`、`imageStats`、`videoStats` 展示。
 
 第 1 页会多取几条结果，保证去重后仍能凑满 `count`；自动选引擎时，后续翻页会沿用第 1 页实际使用的引擎，避免结果在不同引擎之间跳来跳去。
 
@@ -271,7 +282,7 @@ PrismSearch 不是托管数据服务。默认本地 stdio 模式下，请求和�
 
 ### 条款、版权与服务访问
 
-搜索摘要、图片、网页、PDF 和微信公众号文章由第三方提供，可能受版权或其他权利保护。PrismSearch 不授予复制、存储、展示、抓取或再分发第三方内容的权利。你应自行负责获得许可、保留署名、遵守 robots 指令、适用法律、各服务条款及合理限流。Apache-2.0 仅许可本仓库代码，不授予任何搜索服务的访问权，不允许绕过鉴权或反爬控制，也不许可第三方商标或内容。
+搜索摘要、图片、视频、网页、PDF 和微信公众号文章由第三方提供，可能受版权或其他权利保护。PrismSearch 不授予复制、存储、展示、抓取或再分发第三方内容的权利。你应自行负责获得许可、保留署名、遵守 robots 指令、适用法律、各服务条款及合理限流。Apache-2.0 仅许可本仓库代码，不授予任何搜索服务的访问权，不允许绕过鉴权或反爬控制，也不许可第三方商标或内容。
 
 
 ## MCP 工具
@@ -315,6 +326,30 @@ PrismSearch 不是托管数据服务。默认本地 stdio 模式下，请求和�
 
 每条结果包含 `title`、`imageUrl`、`thumbnailUrl`、`sourceUrl`、`position`、`source`，可能带 `sourceTitle`、`width`、`height`、`thumbnailBase64`；响应同样带 `engine`、`searchTime`、`cached`、`page`、`hasMore`。
 
+### video_search
+
+使用百度、搜狗的视频竖版进行视频搜索。
+
+**参数：**
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| query | string | 是 | - | 搜索关键词，去掉首尾空白后 1-500 个字符 |
+| engine | string | 否 | 自动 | 支持视频搜索的引擎：`baidu`、`sogou`；不填则自动选择并降级，翻页时优先能翻页的引擎 |
+| count | integer | 否 | 10 | 返回结果数量，1-50 |
+| page | integer | 否 | 1 | 页码，1-10；不支持翻页的引擎会重复返回第 1 页并在 `warnings` 中说明 |
+
+```json
+{ "query": "中文 讲座 录像", "count": 20, "page": 1 }
+```
+
+每条结果包含 `title`、`url`（视频所在页面）、`thumbnailUrl`、`position`、`source`，可能带 `siteName`（来源站点或上传者）、`duration`（如 `11:42`）、`durationSeconds`、`description`、`publishedAt`（原文，如 `27天前`）；响应同样带 `engine`、`searchTime`、`cached`、`page`、`hasMore`、`warnings`。
+
+**注意事项：**
+- 百度结果的 `url` 是 `/link?url=` 跳转链接（不额外发请求解析，避免每条结果一次请求触发风控）；`fetch_video` 与 `fetch_page` 会自动跟随重定向拿到真实页面
+- 百度视频支持翻页（每页 10 条，`count` 超过 10 条时自动拼多页去重）；搜狗视频（`v.sogou.com/v`）无法翻页，`page: 2` 拿到的还是第 1 页，`warnings` 里会写明「引擎 sogou 不支持视频翻页，返回的是第 1 页结果」
+- 走和 `image_search` 一样的骨架：缓存 → 并发请求合并 → 引擎亲和（翻页沿用第 1 页的引擎）→ 降级链 → 去重 → 重新编号
+- 只给视频页面地址，不含播放直链；要拿具体媒体地址或下载，把结果的 `url` 交给 `fetch_video`
+
 ### fetch_page
 
 抓取指定 URL 的网页内容。
@@ -333,6 +368,62 @@ PrismSearch 不是托管数据服务。默认本地 stdio 模式下，请求和�
 返回的 `totalLength` 是完整正文长度；`bodyTruncated` 表示响应体超过 `fetcher.maxBytes`，只抓到了开头。`format=html` 时 HTML 只在 `content` 中返回一份。
 
 正文提取优先使用 Mozilla Readability（`@mozilla/readability` + `linkedom`），识别不出正文时回退到内置启发式。PDF 会提取文本层（`unpdf`，最多前 50 页）；扫描件没有文本层时给出 warning。所有目标地址都先经过 SSRF 防护校验（见「安全」）。
+
+### fetch_image
+
+取回图片本体：`image_search` 只给图片地址，`fetch_page` 又明确拒绝二进制内容，这个工具补上「真的看到图」的那一半。
+
+**参数：**
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| url | string | 是 | - | 图片地址，仅 http/https，最长 4096 个字符 |
+| format | string | 否 | image | `image`：返回 MCP image 内容块（png / jpeg / gif / webp）；`data-uri`：把 base64 data URI 当文本返回；`metadata`：只报格式、尺寸、体积 |
+| savePath | string | 否 | - | 同时写到这个本地路径；以目录结尾时按 URL 文件名落地 |
+| maxBytes | integer | 否 | 8MB | 图片体积上限（字节），硬上限 20MB |
+| timeout | integer | 否 | 30000（`fetcher.timeout`） | 超时（毫秒），1000-120000 |
+
+```json
+{ "url": "https://example.com/cat.jpg", "format": "image", "savePath": "D:/tmp/images/" }
+```
+
+`format=image` 时图片放在 MCP 的 image 内容块里（base64 + mimeType），客户端可以直接渲染、视觉模型可以直接看；同时返回结构化元数据 `finalUrl`、`contentType`、`mimeType`（按真实文件头嗅探，不信 `Content-Type`）、`format`、`bytes`、`width`、`height`、`savedPath`、`base64Length`（`format=data-uri` 时为 `dataUri`）、`fetchTime` 与 `warnings`。
+
+**注意事项：**
+- 只有 png / jpeg / gif / webp 能作为 image 内容块内联；bmp 等格式要改用 `format=data-uri` 或 `format=metadata`，否则会报错并说明怎么改
+- 拒绝 SVG（可内嵌脚本），需要 SVG 源码请用 `fetch_page` 以 `text` 读取
+- 地址返回的是网页（常见于防盗链落地页）时会提示先用 `image_search` 拿到原图地址，或用 `fetch_page` 读页面
+- 可以写文件（`savePath`），所以这个工具不是只读工具
+
+### fetch_video
+
+解析视频页面：取标题、简介、封面、时长等元数据，列出页面里公开的媒体地址；`mode=download` 时再把第一个直链下载到本地。
+
+**参数：**
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| url | string | 是 | - | 视频页面地址或直链，仅 http/https，最长 4096 个字符 |
+| mode | string | 否 | info | `info`：只解析元数据与媒体地址；`download`：另外下载第一个直链 |
+| savePath | string | 否 | `~/.prismsearch/downloads/` | 下载落地路径（`mode=download`），遵循 `PRISMSEARCH_HOME` |
+| maxBytes | integer | 否 | 50MB | 下载体积上限（字节），硬上限 500MB |
+| timeout | integer | 否 | 30000（`fetcher.timeout`） | 超时（毫秒），1000-120000 |
+| probeMedia | boolean | 否 | true | 对前 3 个直链发 HEAD 请求，探测类型与体积 |
+| thumbnail | boolean | 否 | false | 为 true 时把封面也作为 image 内容块返回 |
+
+```json
+{ "url": "https://www.bilibili.com/video/BV1xx411c7mD", "mode": "info", "thumbnail": true }
+```
+
+`mode=info` 返回 `title`、`description`、`thumbnailUrl`、`durationSeconds`、`uploadDate`、`siteName`、`media[]`、`fetchTime` 与 `warnings`；`media[]` 每项有 `url`、`kind`（`direct` / `hls` / `dash` / `embed`）、`type`、`via`（来源：`og:video` / JSON-LD / `video` 标签 / 页面脚本）、`probed`，探测成功时还有 `contentType`、`sizeBytes`。
+
+`mode=download` 从候选里挑第一个 `direct` 直链，流式写到本地，返回 `downloaded.path`、`bytes`、`contentType`、`url`。
+
+**媒体地址的提取顺序：** Open Graph / Twitter Card 元信息 → JSON-LD `VideoObject`（ISO 8601 时长换算成秒）→ `<video>` / `<source>` 标签 → 页面脚本里出现的 m3u8 / mpd / mp4 / webm / m4s 地址（包括 `https:\/\/` 这种转义写法，B 站这类站点的 DASH 分片地址靠这一条拿到）。
+
+**注意事项：**
+- 只做「发现」不做「解密」：不解密、不绕过登录 / 付费 / 签名校验，只列出页面里已经公开的地址；带签名时效或需要 Referer 的地址原样给出
+- 只有流清单（m3u8 / mpd）时，`mode=download` 会报错说明「需要 ffmpeg 之类的工具拉流合并，本工具不处理」
+- 只解析静态 HTML，靠 JS 动态注入地址的站点可能拿不到直链，`warnings` 会说明
+- 下载同样逐跳校验 SSRF、受 `maxBytes` 限制，失败时删除写了一半的文件；可以写文件，所以不是只读工具
 
 ### wechat_search
 
@@ -354,6 +445,8 @@ PrismSearch 不是托管数据服务。默认本地 stdio 模式下，请求和�
 
 列出所有已注册的搜索引擎及其当前状态（可用性、延迟、支持的特性）。无参数。
 
+每个引擎带 `supportsImageSearch` / `supportsVideoSearch`、`capabilities`（各可选搜索参数是否支持），以及网页、图片、视频三套独立统计：`stats`、`imageStats`、`videoStats`。支持视频搜索的引擎还会给出 `videoCapabilities`（当前只有 `paging`，表示视频竖版能否翻页）。
+
 ## 配置
 
 PrismSearch 按以下顺序查找配置文件，使用找到的第一个：
@@ -368,7 +461,7 @@ PrismSearch 按以下顺序查找配置文件，使用找到的第一个：
 
 **启用更多引擎**：默认仅启用 Google、Bing、Brave、百度。DuckDuckGo、Yandex、搜狗、360 搜索已在 [config/default.yaml](config/default.yaml) 中列出并设为 `enabled: false`——在你自己的配置里改成 `true` 即可（或使用环境变量，如 `PRISMSEARCH_ENGINES__DUCKDUCKGO__ENABLED=true`）。
 
-**搜索总时长上限**：`search.deadlineMs`（默认 `45000`）限制单次 `web_search` / `image_search` 整条降级链的总耗时，到点后不再尝试后续引擎，避免多个引擎依次超时让客户端长时间挂起。客户端取消请求时，正在进行的上游请求也会一并中止。
+**搜索总时长上限**：`search.deadlineMs`（默认 `45000`）限制单次 `web_search` / `image_search` / `video_search` 整条降级链的总耗时，到点后不再尝试后续引擎，避免多个引擎依次超时让客户端长时间挂起。客户端取消请求时，正在进行的上游请求也会一并中止。
 
 **去广告**：搜索结果分两层去广告。① 引擎解析时按页面上的广告标记（推广标签、广告专用的 class / 属性、广告区块）直接跳过，始终生效；② 工具层再按落地链接过滤漏网广告（广告点击跳转域名，以及 `sdclkid`、`gclid`、`msclkid`、`utm_medium=cpc/ppc/sem` 等付费投放追踪参数）。第 ② 层可用 `search.adFilter: false`（或环境变量 `PRISMSEARCH_SEARCH__ADFILTER=false`）关闭。百度「爱采购」「惠生活」等百度自营卡片不属于广告，会保留。
 
@@ -562,7 +655,7 @@ PRISMSEARCH_CACHE_BACKEND=redis docker compose -f docker/docker-compose.yml --pr
 - **鉴权**：HTTP 模式监听非回环地址时必须开启鉴权（Bearer Token 或 `X-API-Key`），否则拒绝启动；令牌用常量时间比较
 - **Host / Origin 校验**：防 DNS 重绑定与跨站请求，可用 `server.allowedHosts` / `server.allowedOrigins` 放行
 - **限流**：HTTP 模式按客户端分桶（凭证指纹或地址），stdio 模式在工具层限流
-- **SSRF 防护**：`fetch_page` 与 Worker 只允许 http/https，拦截内网、回环、链路本地等保留地址，建连时再次校验解析结果（防 DNS 重绑定），重定向逐跳校验
+- **SSRF 防护**：`fetch_page`、`fetch_image`、`fetch_video` 与 Worker 只允许 http/https，拦截内网、回环、链路本地等保留地址，建连时再次校验解析结果（防 DNS 重绑定），重定向逐跳校验；`fetch_image` / `fetch_video` 与 `fetch_page` 共用这套防护，并且都按真实文件头判断类型、流式读取时限制体积（图片默认 8MB / 硬上限 20MB，`fetch_video` 下载默认 50MB / 硬上限 500MB）
 - **错误与日志**：返回给客户端的错误按白名单透传，内部细节只写日志；日志默认脱敏查询串与搜索词
 
 漏洞报告方式见 [SECURITY.md](SECURITY.md)。
@@ -619,15 +712,18 @@ prismsearch/
 │   ├── index.ts              # 入口文件
 │   ├── version.ts            # 版本号唯一来源（读取 package.json）
 │   ├── server/               # MCP 服务器与传输层（stdio / Streamable HTTP）
-│   ├── tools/                # MCP 工具实现（5 个工具）
+│   ├── tools/                # MCP 工具实现（8 个工具）
+│   │                         #   video-search.ts / fetch-image.ts / fetch-video.ts
 │   ├── engines/              # 搜索引擎提供者（google/bing/baidu/brave/
 │   │                         #   duckduckgo/yandex/so/sogou/wechat）
+│   │                         #   视频竖版：baidu/baidu-video.ts、sogou/sogou-video.ts
 │   ├── fetcher/              # HTTP 与浏览器（Playwright）抓取器、内容提取
+│   │                         #   图片格式嗅探 image-info.ts、视频元数据提取 video-info.ts
 │   ├── workers/              # 抓取 Worker 客户端（负载均衡、健康检查、故障转移）
 │   ├── cache/                # 缓存层（SQLite / Redis / 内存）
 │   ├── config/               # 配置系统（YAML/JSON/TOML + 环境变量覆盖 + 热重载）
 │   ├── security/             # SSRF 防护、速率限制、鉴权、内容过滤
-│   └── utils/                # 日志、去重、API Key 轮换、代理池
+│   └── utils/                # 日志、去重、API Key 轮换、代理池、文件下载（download.ts）
 ├── config/                   # 默认配置与示例配置
 ├── docker/                   # Dockerfile 与 docker-compose
 ├── docs/                     # 协议与设计文档

@@ -38,19 +38,28 @@ import { WechatArticleEngine } from '../engines/wechat/wechat-article.js';
 import type { SearchProvider } from '../engines/engine-interface.js';
 import { handleWebSearch, type SearchProgress } from '../tools/web-search.js';
 import { handleImageSearch } from '../tools/image-search.js';
+import { handleVideoSearch } from '../tools/video-search.js';
 import { handleFetchPage, FetchPageError, type RemoteFetcher } from '../tools/fetch-page.js';
+import { handleFetchImage, ImageFetchError } from '../tools/fetch-image.js';
+import { handleFetchVideo, VideoFetchError } from '../tools/fetch-video.js';
 import { handleWechatSearch } from '../tools/wechat-search.js';
 import { handleListEngines } from '../tools/list-engines.js';
 import { EngineRateLimiters, NoEngineAvailableError } from '../tools/search-runner.js';
 import {
   webSearchInput,
   imageSearchInput,
+  videoSearchInput,
   fetchPageInput,
+  fetchImageInput,
+  fetchVideoInput,
   wechatSearchInput,
   listEnginesInput,
   searchOutput,
   imageSearchOutput,
+  videoSearchOutput,
   fetchPageOutput,
+  fetchImageOutput,
+  fetchVideoOutput,
   listEnginesOutput,
 } from '../tools/tool-schemas.js';
 import { ProxyPool } from '../utils/proxy-pool.js';
@@ -72,8 +81,10 @@ const ENGINE_CONSTRUCTORS: Record<string, new (config: EngineConfig) => SearchPr
 
 const SERVER_INSTRUCTIONS = [
   'PrismSearch aggregates multiple search engines with automatic fallback.',
-  'Use web_search for general queries, image_search for images, wechat_search for WeChat Official Account articles,',
+  'Use web_search for general queries, image_search for images, video_search for videos, wechat_search for WeChat Official Account articles,',
   'and fetch_page to read a result page (method=browser for JavaScript-heavy sites).',
+  'image_search only returns URLs: pass an image URL to fetch_image to actually see or save the picture.',
+  'Pass a video page URL to fetch_video to get metadata plus playable/downloadable media URLs (mode=download saves a direct file).',
   'WeChat article links are short-lived signed URLs: fetch them promptly. Call list_engines to see engine health.',
 ].join(' ');
 
@@ -89,6 +100,8 @@ const USER_FACING_ERRORS = new Set([
   'EngineParseError',
   'EngineBlockedError',
   'BrowserNotInstalledError',
+  'ImageFetchError',
+  'VideoFetchError',
 ]);
 
 export class RateLimitError extends Error {
@@ -317,6 +330,18 @@ function okResult(data: object) {
   };
 }
 
+/** 结构化结果 + MCP image 内容块（客户端可直接渲染 / 交给视觉模型看） */
+function okResultWithImage(data: object, image: { data: string; mimeType: string }) {
+  const base = okResult(data);
+  return {
+    ...base,
+    content: [
+      { type: 'image' as const, data: image.data, mimeType: image.mimeType },
+      ...base.content,
+    ],
+  };
+}
+
 function errorResult(tool: string, error: unknown) {
   const logger = getLogger();
   const name = error instanceof Error ? error.name : '';
@@ -326,6 +351,8 @@ function errorResult(tool: string, error: unknown) {
   const message = userFacing ? errorMessage(error) : '内部错误，请查看服务端日志';
   const payload: Record<string, unknown> = { error: message };
   if (error instanceof FetchPageError) payload.code = error.code;
+  if (error instanceof ImageFetchError) payload.code = error.code;
+  if (error instanceof VideoFetchError) payload.code = error.code;
   if (error instanceof RateLimitError) payload.retryAfterMs = error.retryAfterMs;
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
@@ -426,6 +453,33 @@ export function createMcpServer(holder: RuntimeHolder): McpServer {
   );
 
   server.registerTool(
+    'video_search',
+    {
+      title: 'Video Search',
+      description: 'Search videos across engines that support it (Baidu, Sogou). Returns titles, page URLs, thumbnails and durations. Pass a result URL to fetch_video to get playable media URLs.',
+      inputSchema: videoSearchInput,
+      outputSchema: videoSearchOutput,
+      annotations: READ_ONLY_OPEN_WORLD,
+    },
+    async (args, ctx) => {
+      try {
+        const rt = holder.get();
+        rt.consumeToolQuota('video_search');
+        const response = await handleVideoSearch(args, {
+          cache: rt.cache,
+          engineRegistry: rt.engineRegistry,
+          engineSelector: rt.engineSelector,
+          limiters: rt.engineLimiters,
+          deadlineMs: rt.config.search.deadlineMs,
+        }, ctx.mcpReq.signal);
+        return okResult(response);
+      } catch (error) {
+        return errorResult('video_search', error);
+      }
+    },
+  );
+
+  server.registerTool(
     'fetch_page',
     {
       title: 'Fetch Page',
@@ -455,6 +509,55 @@ export function createMcpServer(holder: RuntimeHolder): McpServer {
         return okResult(result);
       } catch (error) {
         return errorResult('fetch_page', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'fetch_image',
+    {
+      title: 'Fetch Image',
+      description: 'Fetch an image by URL and return it as an MCP image content block (format=image), a base64 data URI (format=data-uri) or metadata only. Private/internal addresses are blocked; SVG is rejected.',
+      inputSchema: fetchImageInput,
+      outputSchema: fetchImageOutput,
+      // 可以写文件（savePath），因此不声明为只读
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async (args, ctx) => {
+      try {
+        const rt = holder.get();
+        rt.consumeToolQuota('fetch_image');
+        const { result, image } = await handleFetchImage(args, {
+          ssrfGuard: rt.ssrfGuard,
+          defaultTimeoutMs: rt.config.fetcher.timeout,
+        }, ctx.mcpReq.signal);
+        return image ? okResultWithImage(result, image) : okResult(result);
+      } catch (error) {
+        return errorResult('fetch_image', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'fetch_video',
+    {
+      title: 'Fetch Video Info',
+      description: 'Inspect a video page (or a direct media URL): returns title, cover, duration and the media URLs found (mp4/webm, HLS/DASH manifests, player pages). mode=download saves the first direct file to disk. It does not decrypt or bypass anything.',
+      inputSchema: fetchVideoInput,
+      outputSchema: fetchVideoOutput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async (args, ctx) => {
+      try {
+        const rt = holder.get();
+        rt.consumeToolQuota('fetch_video');
+        const { result, image } = await handleFetchVideo(args, {
+          ssrfGuard: rt.ssrfGuard,
+          defaultTimeoutMs: rt.config.fetcher.timeout,
+        }, ctx.mcpReq.signal);
+        return image ? okResultWithImage(result, image) : okResult(result);
+      } catch (error) {
+        return errorResult('fetch_video', error);
       }
     },
   );

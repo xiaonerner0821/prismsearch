@@ -28,7 +28,7 @@ PrismSearch adds that capability back with one command:
 
 - **No account, no API key out of the box**: the default engines (Bing, Baidu, …) scrape public result pages, so there is nothing to sign up for. Enable browser fetching (`fetcher.browser.enabled: true`, requires Playwright) and Google works without a key too. Brave / Google API keys are picked up automatically when present for extra reliability
 - **Any model, any client**: plain MCP — works with Claude Code, DeepSeek Harness, Cursor, VS Code, Cline and any other MCP-capable client
-- **More than search**: `fetch_page` reads web pages and PDFs (Markdown output, paginated for long documents), `wechat_search` searches WeChat Official Account articles — the "found it, now read it" half
+- **More than search**: `fetch_page` reads web pages and PDFs (Markdown output, paginated for long documents), `wechat_search` searches WeChat Official Account articles, and `fetch_image` / `fetch_video` bring back the image itself and the media URLs of a video page — the "found it, now read it" half
 - **Works behind restrictive networks**: Chinese sources (Baidu, Sogou, 360, WeChat) work out of the box; when an engine is blocked or rate-limited the request falls back to the next one automatically
 - **Clean results**: sponsored results injected by search engines are removed — see "Ad filtering" below
 
@@ -48,13 +48,15 @@ claude mcp add prismsearch -- npx -y prismsearch
 ## Features
 
 - **9 Search Sources**: Google, Bing, Baidu, Brave, DuckDuckGo, Yandex, Sogou, 360 Search, plus WeChat Official Account articles — with an extensible engine plugin system
-- **5 MCP Tools**: `web_search`, `image_search`, `fetch_page`, `wechat_search`, `list_engines`
+- **8 MCP Tools**: `web_search`, `image_search`, `video_search`, `fetch_page`, `fetch_image`, `fetch_video`, `wechat_search`, `list_engines`
 - **Dual Transport**: stdio (local) and Streamable HTTP (remote) MCP transport
 - **Smart Engine Selection**: Auto-selects the best engine based on availability, latency, success rate, and language matching, with cross-engine fallback
 - **Google Triple Strategy**: Custom Search API → browser rendering → plain HTTP, with automatic fallback and sticky success memory
 - **Ad Filtering**: Baidu promotions, Bing / Google / DuckDuckGo sponsored results and 360 / Sogou paid slots are dropped and don't eat into the requested count; anything that slips through is filtered again by its landing URL (paid-click tracking parameters)
 - **Web Page Fetching**: Fetch and extract content from URLs in HTML, plain text, or Markdown; optional Playwright rendering for JS-heavy pages
 - **Image Search**: Multi-engine image search with size/type filters and optional base64 thumbnails
+- **Video Search**: Baidu and Sogou video vertical search, returning title, duration, thumbnail, source site, and the video page URL
+- **Image and Video Fetching**: `fetch_image` returns the image as an MCP image content block (or a data URI, metadata only, or a file on disk); `fetch_video` extracts video page metadata, discovers the public media URLs, and can download a direct link on request
 - **Caching**: Configurable TTL and LRU eviction with pluggable backends — `cache.backend: sqlite | memory | redis` (SQLite by default)
 - **Security**: SSRF protection, rate limiting, domain whitelist/blacklist, optional Bearer auth for remote mode
 - **Hot Reload**: Configuration file watching with automatic reload
@@ -100,8 +102,11 @@ flowchart LR
   subgraph Tools["Tools src/tools"]
     WS["web_search"]
     IS["image_search"]
+    VS["video_search"]
     WX["wechat_search"]
     FP["fetch_page"]
+    FI["fetch_image"]
+    FV["fetch_video"]
     LE["list_engines"]
   end
 
@@ -110,7 +115,7 @@ flowchart LR
     Chain["Fallback chain · aggregate RRF<br/>dedup · ad filter"]
   end
 
-  Engines["Engine adapters src/engines<br/>Google · Bing · Brave · Baidu · DDG<br/>Yandex · Sogou · 360 · Sogou WeChat"]
+  Engines["Engine adapters src/engines<br/>Google · Bing · Brave · Baidu · DDG<br/>Yandex · Sogou · 360 · Sogou WeChat<br/>video verticals: Baidu · Sogou"]
   Cache[("Cache src/cache<br/>sqlite / memory / redis")]
 
   subgraph Fetch["Fetching src/fetcher"]
@@ -123,15 +128,19 @@ flowchart LR
 
   Client --> Stdio & Http
   Stdio & Http --> Tools
-  WS & IS --> Sel --> Chain --> Engines
+  WS & IS & VS --> Sel --> Chain --> Engines
   WX --> Engines
   LE -. status .-> Sel
-  WS & IS & WX & FP -. read/write .-> Cache
-  FP --> SSRF --> HF & BF & WK
+  WS & IS & VS & WX & FP & FI & FV -. read/write .-> Cache
+  FP --> SSRF
+  FI & FV --> SSRF
+  SSRF --> HF & BF & WK
   HF & BF & WK --> EX
 ```
 
 In stdio mode there is a single client, so rate limiting happens at the tool layer; in HTTP mode the transport rate-limits per client. Whether `fetch_page` is delegated to a worker is controlled by `workers.useFor`; when no worker is available it falls back to the local fetchers, and the final URL returned by a worker is SSRF-checked again.
+
+`video_search` reuses the same skeleton as `image_search` (cache → request coalescing → engine affinity → fallback chain → dedup → renumbering); only the circuit breakers and statistics are separate for web, image, and video search. `fetch_image` / `fetch_video` send every target through the same SSRF guard as `fetch_page` (connect-time check plus hop-by-hop redirect checks); `fetch_image`'s `savePath` and `fetch_video`'s `mode=download` write local files, so neither tool is read-only.
 
 ## Requirements
 
@@ -206,16 +215,16 @@ The plugin starts a pinned `prismsearch` version through `npx`, so Node.js `>=22
 
 ### Engine capabilities
 
-| Engine | Web | Image | Method | Default | Notes |
-| --- | --- | --- | --- | --- | --- |
-| Google | ✅ | ✅ | API / browser / HTTP | on | Custom Search API is the most reliable; plain HTTP usually hits the JS wall |
-| Bing | ✅ | ✅ | HTTP scraping | on | |
-| Brave | ✅ | ✅ | Official API | on | Needs `BRAVE_API_KEY`; skipped when absent |
-| Baidu | ✅ | ✅ | HTTP scraping / JSON API | on | Chinese content |
-| DuckDuckGo | ✅ | — | HTTP scraping | off | Frequent requests trigger a bot challenge |
-| Yandex | ✅ | — | HTTP scraping | off | |
-| Sogou | ✅ | — | HTTP scraping | off | Chinese content |
-| 360 Search | ✅ | — | HTTP scraping | off | Chinese content |
+| Engine | Web | Image | Video | Method | Default | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Google | ✅ | ✅ | — | API / browser / HTTP | on | Custom Search API is the most reliable; plain HTTP usually hits the JS wall |
+| Bing | ✅ | ✅ | — | HTTP scraping | on | |
+| Brave | ✅ | ✅ | — | Official API | on | Needs `BRAVE_API_KEY`; skipped when absent |
+| Baidu | ✅ | ✅ | ✅ | HTTP scraping / JSON API | on | Chinese content; video vertical supports paging |
+| DuckDuckGo | ✅ | — | — | HTTP scraping | off | Frequent requests trigger a bot challenge |
+| Yandex | ✅ | — | — | HTTP scraping | off | |
+| Sogou | ✅ | — | ✅ | HTTP scraping | off | Chinese content; video vertical cannot paginate |
+| 360 Search | ✅ | — | — | HTTP scraping | off | Chinese content |
 
 #### Parameter support per engine (web search)
 
@@ -234,6 +243,8 @@ How each `web_search` parameter is translated for each engine. "—" means the e
 | 360 Search | — | — | — | `adv_t=d/w/m/y` | `pn` | fixed 10 per page, truncated client-side |
 
 Image search: Google (`gl` / `hl` / `safe`, size and type via `tbs`), Bing (`setlang`, `safesearch=strict`, size and type via `qft`), Brave (`country` / `search_lang` / `safesearch`; the API has no paging, so pages are sliced from up to 200 results), Baidu (size via `z`, GIF via `ic`; no region / language / safe search).
+
+Video search uses the **video verticals** of the same engine set (currently Baidu and Sogou). Their parameter surface is much smaller than web search — only `count` and `page` have any effect: Baidu video goes through `/sf/vsearch?pd=video`, supports `pn` paging with 10 results per page and stitches several pages (deduplicated) when `count` exceeds 10; Sogou video (`v.sogou.com/v`) cannot paginate, so page 2 returns page 1 again and says so in `warnings`. Circuit breakers and statistics are independent for web, image, and video search; `list_engines` reports them as `stats`, `imageStats`, and `videoStats`.
 
 On page 1 the server over-fetches a few extra results so that de-duplication still fills `count`; later pages of an auto-selected search stick to the engine that served page 1 so results don't jump between engines.
 
@@ -271,7 +282,7 @@ PrismSearch does not provide a hosted data service. In the default local stdio s
 
 ### Terms, copyright, and service access
 
-Search snippets, images, pages, PDFs, and WeChat articles are supplied by third parties and may be protected by copyright or other rights. PrismSearch does not grant rights to copy, store, display, scrape, or redistribute third-party content. You are responsible for permission, attribution, robots directives, applicable law, and each provider's terms and rate limits. The Apache-2.0 license covers this repository's code only; it does not grant access to any search service, bypass authentication or anti-bot controls, or license third-party trademarks/content.
+Search snippets, images, videos, pages, PDFs, and WeChat articles are supplied by third parties and may be protected by copyright or other rights. PrismSearch does not grant rights to copy, store, display, scrape, or redistribute third-party content. You are responsible for permission, attribution, robots directives, applicable law, and each provider's terms and rate limits. The Apache-2.0 license covers this repository's code only; it does not grant access to any search service, bypass authentication or anti-bot controls, or license third-party trademarks/content.
 
 ## MCP Tools
 
@@ -314,6 +325,30 @@ Search for images using multiple search engines (Google, Bing, Baidu, Brave).
 
 Each result has `title`, `imageUrl`, `thumbnailUrl`, `sourceUrl`, `position` and `source`, and may have `sourceTitle`, `width`, `height` and `thumbnailBase64`; the response also carries `engine`, `searchTime`, `cached`, `page` and `hasMore`.
 
+### video_search
+
+Search videos through the Baidu and Sogou video verticals.
+
+**Parameters:**
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| query | string | Yes | - | Search keywords, 1-500 characters after trimming |
+| engine | string | No | auto | Video-capable engine: `baidu`, `sogou`; auto-selected with fallback when omitted, and paging requests prefer engines that can paginate |
+| count | integer | No | 10 | Number of results, 1-50 |
+| page | integer | No | 1 | Page number, 1-10; engines without paging return page 1 again and say so in `warnings` |
+
+```json
+{ "query": "lecture recording", "count": 20, "page": 1 }
+```
+
+Each result has `title`, `url` (the page hosting the video), `thumbnailUrl`, `position` and `source`, and may have `siteName` (site or uploader), `duration` (e.g. `11:42`), `durationSeconds`, `description` and `publishedAt` (the raw text, e.g. `27 days ago`); the response also carries `engine`, `searchTime`, `cached`, `page`, `hasMore` and `warnings`.
+
+**Notes:**
+- Baidu result URLs are `/link?url=` redirects and are returned as-is (resolving them would cost one request per result and raise the risk of anti-bot limits); `fetch_video` and `fetch_page` follow the redirect for you
+- Baidu video supports paging (10 per page; `count` above 10 stitches several pages with deduplication); Sogou video (`v.sogou.com/v`) cannot paginate, so `page: 2` returns page 1 again and `warnings` states that the engine does not support video paging.
+- Same skeleton as `image_search`: cache → request coalescing → engine affinity (later pages stick to the engine that served page 1) → fallback chain → dedup → renumbering.
+- Only the video page URL is returned, not a playback URL; pass a result's `url` to `fetch_video` to get the actual media addresses or download one.
+
 ### fetch_page
 
 Fetch and extract content from a webpage URL.
@@ -332,6 +367,62 @@ Fetch and extract content from a webpage URL.
 `totalLength` is the full content length; `bodyTruncated` means the response body exceeded `fetcher.maxBytes` and only its beginning was fetched. With `format=html` the HTML is returned once, in `content`.
 
 Main-content extraction uses Mozilla Readability first (`@mozilla/readability` + `linkedom`) and falls back to the built-in heuristics. PDFs have their text layer extracted (`unpdf`, first 50 pages); scanned PDFs without a text layer produce a warning. Every target URL is checked by the SSRF guard first (see "Security").
+
+### fetch_image
+
+Fetch the image itself: `image_search` only returns image URLs and `fetch_page` deliberately rejects binary content, so this tool supplies the "actually see the picture" half.
+
+**Parameters:**
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| url | string | Yes | - | Image URL, http/https only, max 4096 characters |
+| format | string | No | image | `image`: return an MCP image content block (png / jpeg / gif / webp); `data-uri`: return a base64 data URI as text; `metadata`: report format, dimensions, and size only |
+| savePath | string | No | - | Also write the image to this local path; a trailing separator means "use the URL filename" |
+| maxBytes | integer | No | 8 MB | Size limit in bytes; hard limit 20 MB |
+| timeout | integer | No | 30000 (`fetcher.timeout`) | Timeout in milliseconds, 1000-120000 |
+
+```json
+{ "url": "https://example.com/cat.jpg", "format": "image", "savePath": "/tmp/images/" }
+```
+
+With `format=image` the bytes are returned as an MCP image content block (base64 + mimeType) so the client can render it and vision models can look at it, alongside structured metadata: `finalUrl`, `contentType`, `mimeType` (sniffed from the real file header, not trusted from `Content-Type`), `format`, `bytes`, `width`, `height`, `savedPath`, `base64Length` (`dataUri` for `format=data-uri`), `fetchTime` and `warnings`.
+
+**Notes:**
+- Only png / jpeg / gif / webp can be inlined as an image content block; for bmp and other formats use `format=data-uri` or `format=metadata`, otherwise the tool errors and explains the fix.
+- SVG is rejected (it can embed scripts); read SVG source with `fetch_page` in `text` format instead.
+- When the URL returns a web page (typically an anti-hotlinking landing page), the tool suggests getting the original image URL from `image_search` or reading the page with `fetch_page`.
+- It can write files (`savePath`), so it is not a read-only tool.
+
+### fetch_video
+
+Parse a video page: read title, description, cover, and duration metadata and list the media URLs the page exposes; with `mode=download` it also downloads the first direct link.
+
+**Parameters:**
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| url | string | Yes | - | Video page URL or a direct media URL, http/https only, max 4096 characters |
+| mode | string | No | info | `info`: extract metadata and media URLs only; `download`: also download the first direct file |
+| savePath | string | No | `~/.prismsearch/downloads/` | Download destination (`mode=download`), honours `PRISMSEARCH_HOME` |
+| maxBytes | integer | No | 50 MB | Download size limit in bytes; hard limit 500 MB |
+| timeout | integer | No | 30000 (`fetcher.timeout`) | Timeout in milliseconds, 1000-120000 |
+| probeMedia | boolean | No | true | HEAD-probe the first 3 direct URLs for content type and size |
+| thumbnail | boolean | No | false | Also return the cover image as an image content block |
+
+```json
+{ "url": "https://www.bilibili.com/video/BV1xx411c7mD", "mode": "info", "thumbnail": true }
+```
+
+`mode=info` returns `title`, `description`, `thumbnailUrl`, `durationSeconds`, `uploadDate`, `siteName`, `media[]`, `fetchTime` and `warnings`; each `media[]` item has `url`, `kind` (`direct` / `hls` / `dash` / `embed`), `type`, `via` (source: `og:video` / JSON-LD / `video` tag / page script) and `probed`, plus `contentType` and `sizeBytes` when the probe succeeded.
+
+`mode=download` picks the first `direct` candidate, streams it to disk, and returns `downloaded.path`, `bytes`, `contentType` and `url`.
+
+**Where media URLs come from:** Open Graph / Twitter Card metadata → JSON-LD `VideoObject` (ISO 8601 durations converted to seconds) → `<video>` / `<source>` tags → m3u8 / mpd / mp4 / webm / m4s URLs found in page scripts (including the escaped `https:\/\/` form that sites like Bilibili use for their DASH segment URLs).
+
+**Notes:**
+- Discovery only, no decryption: nothing is decrypted and no login, paywall, or signature check is bypassed; only addresses already public on the page are listed, and signed or Referer-gated URLs are returned as-is.
+- When only a stream manifest (m3u8 / mpd) is available, `mode=download` fails with a message that pulling and merging the stream needs a tool such as ffmpeg, which this tool does not do.
+- Only static HTML is parsed; sites that inject the playback URL with JavaScript may yield no direct link, and `warnings` says so.
+- Downloads are SSRF-checked hop by hop, capped by `maxBytes`, and half-written files are deleted on failure; it can write files, so it is not a read-only tool.
 
 ### wechat_search
 
@@ -353,6 +444,8 @@ Search WeChat Official Account (微信公众号) articles via Sogou WeChat searc
 
 List all registered search engines and their current status, including availability, latency, and supported features. No parameters.
 
+Each engine carries `supportsImageSearch` / `supportsVideoSearch`, `capabilities` (which optional search parameters it honours), and three independent sets of statistics: `stats`, `imageStats` and `videoStats`. Video-capable engines also report `videoCapabilities` (currently only `paging`, i.e. whether the video vertical can paginate).
+
 ## Configuration
 
 PrismSearch uses the first configuration file it finds, in this order:
@@ -367,7 +460,7 @@ If no file is found, built-in defaults are used. Environment variables are appli
 
 **Enabling more engines:** Only Google, Bing, Brave and Baidu are enabled by default. DuckDuckGo, Yandex, Sogou and 360 Search are listed in [config/default.yaml](config/default.yaml) with `enabled: false` — set it to `true` in your own config (or e.g. `PRISMSEARCH_ENGINES__DUCKDUCKGO__ENABLED=true`).
 
-**Search deadline:** `search.deadlineMs` (default `45000`) caps the total time of one `web_search` / `image_search` call across the whole fallback chain; once it is reached no further engines are tried, so a client is never left hanging while several engines time out one after another. Cancelling the MCP request also aborts the upstream requests in flight.
+**Search deadline:** `search.deadlineMs` (default `45000`) caps the total time of one `web_search` / `image_search` / `video_search` call across the whole fallback chain; once it is reached no further engines are tried, so a client is never left hanging while several engines time out one after another. Cancelling the MCP request also aborts the upstream requests in flight.
 
 **Ad filtering:** two layers. (1) While parsing, each engine skips results carrying ad markers (sponsored labels, ad-only classes / attributes, ad regions) — always on. (2) The tool layer drops remaining results whose landing URL looks like an ad (ad-click redirect hosts, and paid tracking parameters such as `sdclkid`, `gclid`, `msclkid`, `utm_medium=cpc/ppc/sem`). Layer (2) can be turned off with `search.adFilter: false` (or `PRISMSEARCH_SEARCH__ADFILTER=false`). Baidu's own vertical cards (e.g. 爱采购 / 惠生活) are not ads and are kept.
 
@@ -563,7 +656,7 @@ The two profiles can be combined. See the comments in [docker/docker-compose.yml
 - **Auth**: in HTTP mode, binding to a non-loopback address requires auth (Bearer token or `X-API-Key`), otherwise the server refuses to start; tokens are compared in constant time
 - **Host / Origin checks**: guard against DNS rebinding and cross-site requests; allow more with `server.allowedHosts` / `server.allowedOrigins`
 - **Rate limiting**: per-client buckets in HTTP mode (credential fingerprint or address); at the tool layer in stdio mode
-- **SSRF guard**: `fetch_page` and workers only allow http/https, block private, loopback, link-local and other reserved addresses, re-check resolved addresses at connect time (DNS rebinding), and check every redirect hop
+- **SSRF guard**: `fetch_page`, `fetch_image`, `fetch_video` and workers only allow http/https, block private, loopback, link-local and other reserved addresses, re-check resolved addresses at connect time (DNS rebinding), and check every redirect hop. `fetch_image` / `fetch_video` share that guard with `fetch_page`, sniff the real file header instead of trusting `Content-Type`, and cap the body while streaming (images 8 MB by default, hard limit 20 MB; `fetch_video` downloads 50 MB by default, hard limit 500 MB)
 - **Errors and logs**: errors returned to clients pass through an allowlist and internal details go only to the log; logs redact query strings and search terms by default
 
 See [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
@@ -620,15 +713,18 @@ prismsearch/
 │   ├── index.ts              # Entry point
 │   ├── version.ts            # Single source of truth for version (reads package.json)
 │   ├── server/               # MCP server & transports (stdio / Streamable HTTP)
-│   ├── tools/                # MCP tool implementations (5 tools)
+│   ├── tools/                # MCP tool implementations (8 tools)
+│   │                         #   video-search.ts / fetch-image.ts / fetch-video.ts
 │   ├── engines/              # Search engine providers (google/bing/baidu/brave/
 │   │                         #   duckduckgo/yandex/so/sogou/wechat)
+│   │                         #   video verticals: baidu/baidu-video.ts, sogou/sogou-video.ts
 │   ├── fetcher/              # HTTP & browser (Playwright) fetchers, content extraction
+│   │                         #   image format sniffing (image-info.ts), video metadata (video-info.ts)
 │   ├── workers/              # Fetch worker client (balancing, health checks, failover)
 │   ├── cache/                # Caching layer (SQLite / Redis / in-memory)
 │   ├── config/               # Configuration system (YAML/JSON/TOML + env overrides + hot reload)
 │   ├── security/             # SSRF guard, rate limiter, auth, content filter
-│   └── utils/                # Logger, dedup, API key rotation, proxy pool
+│   └── utils/                # Logger, dedup, API key rotation, proxy pool, file download (download.ts)
 ├── config/                   # Default & example configuration
 ├── docker/                   # Dockerfile & docker-compose
 ├── docs/                     # Protocol and design documents

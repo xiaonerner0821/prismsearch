@@ -67,3 +67,32 @@ export const TIME_RANGE_DAYS: Record<NonNullable<SearchRequest['timeRange']>, nu
   month: 30,
   year: 365,
 };
+
+// ===== 视频搜索能力 =====
+
+/**
+ * 视频竖版的可用参数比网页搜索少得多，这里只登记「调用方真正会用到」的翻页能力：
+ * - 百度视频搜索支持 pn 偏移，可以翻页
+ * - 搜狗视频（v.sogou.com）忽略 page 参数，永远返回第 1 页
+ * 调用方请求第 2 页及以后时，video_search 据此把能翻页的引擎排到前面，或明确告知无法翻页。
+ */
+export interface VideoCapabilities {
+  /** 是否支持第 2 页及以后的翻页 */
+  paging: boolean;
+}
+
+const NO_VIDEO_CAPABILITIES: VideoCapabilities = { paging: false };
+
+const VIDEO_CAPABILITIES: Record<string, VideoCapabilities> = {
+  baidu: { paging: true },
+  sogou: { paging: false },
+};
+
+export function videoCapabilitiesOf(engine: string): VideoCapabilities {
+  return VIDEO_CAPABILITIES[engine] ?? NO_VIDEO_CAPABILITIES;
+}
+
+/** 该引擎的视频搜索能否翻页（供选择器排序与 warning 使用） */
+export function supportsVideoPaging(engine: string): boolean {
+  return videoCapabilitiesOf(engine).paging;
+}

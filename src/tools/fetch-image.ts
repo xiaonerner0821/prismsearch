@@ -140,12 +140,15 @@ function resolveSavePath(savePath: string, url: string, mimeType: string | undef
   const base = looksLikeDir ? resolve(savePath) : (isAbsolute(savePath) ? savePath : resolve(process.cwd(), savePath));
   if (!looksLikeDir) return base;
 
-  let name = 'image';
-  try {
-    name = basename(new URL(url).pathname) || 'image';
-  } catch {
-    name = 'image';
-  }
+  // URL 解析失败时退回统一的默认文件名，不要拿空串去拼路径
+  const fromUrl = (() => {
+    try {
+      return basename(new URL(url).pathname);
+    } catch {
+      return '';
+    }
+  })();
+  let name = fromUrl || 'image';
   if (!extname(name)) {
     const ext = (mimeType ?? '').split('/')[1] ?? 'bin';
     name = `${name}.${ext === 'jpeg' ? 'jpg' : ext}`;

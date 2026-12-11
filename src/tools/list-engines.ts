@@ -9,10 +9,10 @@
  */
 
 import type { EngineRegistry } from '../engines/engine-registry.js';
-import { imageStatusOf, isImageAvailable } from '../engines/engine-registry.js';
+import { imageStatusOf, isImageAvailable, isVideoAvailable, videoStatusOf } from '../engines/engine-registry.js';
 import type { PrismSearchConfig } from '../config/config-schema.js';
 import type { EngineStatus, SearchProvider } from '../engines/engine-interface.js';
-import { capabilitiesOf, type EngineCapabilities } from '../engines/engine-capabilities.js';
+import { capabilitiesOf, videoCapabilitiesOf, type EngineCapabilities, type VideoCapabilities } from '../engines/engine-capabilities.js';
 
 export interface WorkerStatusSummary {
   name: string;
@@ -40,10 +40,15 @@ export interface EngineInfo {
   regions: string[];
   tools: string[];
   supportsImageSearch: boolean;
+  supportsVideoSearch: boolean;
   capabilities: EngineCapabilities;
+  /** 视频搜索能接受的参数（目前只有翻页） */
+  videoCapabilities?: VideoCapabilities;
   stats: EngineStatsInfo;
   /** 图片搜索的独立统计与熔断状态（仅支持图片搜索的引擎有） */
   imageStats?: EngineStatsInfo & { available: boolean };
+  /** 视频搜索的独立统计与熔断状态（仅支持视频搜索的引擎有） */
+  videoStats?: EngineStatsInfo & { available: boolean };
 }
 
 interface EngineStatsInfo {
@@ -70,18 +75,24 @@ export interface ListEnginesResponse {
   workers?: WorkerStatusSummary[];
 }
 
-function fromProvider(provider: SearchProvider, base: Omit<EngineInfo, 'available' | 'stats' | 'supportsImageSearch' | 'capabilities'>): EngineInfo {
+function fromProvider(provider: SearchProvider, base: Omit<EngineInfo, 'available' | 'stats' | 'supportsImageSearch' | 'supportsVideoSearch' | 'capabilities'>): EngineInfo {
   const status = provider.getStatus();
   const supportsImageSearch = typeof provider.imageSearch === 'function';
+  const supportsVideoSearch = typeof provider.videoSearch === 'function';
   const info: EngineInfo = {
     ...base,
     available: status.available,
     supportsImageSearch,
+    supportsVideoSearch,
     capabilities: capabilitiesOf(base.name),
     stats: toStatsInfo(status),
   };
   if (supportsImageSearch) {
     info.imageStats = { available: isImageAvailable(provider), ...toStatsInfo(imageStatusOf(provider)) };
+  }
+  if (supportsVideoSearch) {
+    info.videoStats = { available: isVideoAvailable(provider), ...toStatsInfo(videoStatusOf(provider)) };
+    info.videoCapabilities = videoCapabilitiesOf(base.name);
   }
   return info;
 }
@@ -105,12 +116,14 @@ export function handleListEngines(deps: ListEnginesToolDeps): ListEnginesRespons
         ...base,
         available: false,
         supportsImageSearch: false,
+        supportsVideoSearch: false,
         capabilities: capabilitiesOf(engineConfig.name),
         stats: { avgLatency: 0, successRate: 0 },
       };
     }
     const info = fromProvider(provider, base);
     if (info.supportsImageSearch) info.tools.push('image_search');
+    if (info.supportsVideoSearch) info.tools.push('video_search');
     return info;
   });
 
@@ -135,6 +148,7 @@ export function handleListEngines(deps: ListEnginesToolDeps): ListEnginesRespons
           regions: ['cn'],
           tools: ['wechat_search'],
           supportsImageSearch: false,
+          supportsVideoSearch: false,
           capabilities: capabilitiesOf('wechat'),
           stats: { avgLatency: 0, successRate: 0 },
         },

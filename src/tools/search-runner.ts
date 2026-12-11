@@ -11,7 +11,7 @@
  */
 
 import type { SearchProvider } from '../engines/engine-interface.js';
-import { isImageAvailable } from '../engines/engine-registry.js';
+import { isImageAvailable, isVideoAvailable } from '../engines/engine-registry.js';
 import type { EngineConfig } from '../config/config-schema.js';
 import { RateLimiter } from '../security/rate-limiter.js';
 import { getLogger, redactQuery } from '../utils/logger.js';
@@ -81,11 +81,21 @@ export class NoEngineAvailableError extends Error {
   }
 }
 
+/** 一次搜索使用的引擎能力类别：网页 / 图片 / 视频各有独立的熔断与统计 */
+export type SearchQueryKind = 'web' | 'image' | 'video';
+
+/** 按类别取引擎的可用性（各类别熔断互相独立） */
+function availableFor(engine: SearchProvider, kind: SearchQueryKind): boolean {
+  if (kind === 'image') return isImageAvailable(engine);
+  if (kind === 'video') return isVideoAvailable(engine);
+  return engine.isAvailable();
+}
+
 export interface RunSearchOptions<T> {
   candidates: SearchProvider[];
   limiters?: EngineRateLimiters;
   query: string;
-  kind: 'web' | 'image';
+  kind: SearchQueryKind;
   signal?: AbortSignal;
   /** 整个降级循环的总时长上限（毫秒）；不设则只受各引擎自身超时约束 */
   deadlineMs?: number;
@@ -173,7 +183,7 @@ function admit(
   attempts: Array<{ engine: string; reason: string }>,
 ): boolean {
   // 熔断检查（只读）放在消耗配额之前：熔断中的引擎不应白白占用限流名额
-  const available = opts.kind === 'image' ? isImageAvailable(engine) : engine.isAvailable();
+  const available = availableFor(engine, opts.kind);
   if (!available) {
     attempts.push({ engine: engine.name, reason: 'circuit open' });
     return false;

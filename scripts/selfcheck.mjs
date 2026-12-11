@@ -5,7 +5,7 @@
 //   4) dist/index.js 存在且首行是 shebang
 //   5) node dist/index.js --version 与 package.json 一致
 //   6) 示例配置可加载且无告警
-//   7) 以 stdio 启动服务，完成 MCP initialize + tools/list，5 个工具齐全
+//   7) 以 stdio 启动服务，完成 MCP initialize + tools/list，8 个工具齐全
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,16 @@ import { parse as parseYaml } from 'yaml';
 
 const problems = [];
 const ENTRY = 'dist/index.js';
-const EXPECTED_TOOLS = ['web_search', 'image_search', 'fetch_page', 'wechat_search', 'list_engines'];
+const EXPECTED_TOOLS = [
+  'web_search',
+  'image_search',
+  'video_search',
+  'fetch_page',
+  'fetch_image',
+  'fetch_video',
+  'wechat_search',
+  'list_engines',
+];
 
 // 1) 所有 YAML 可解析（含 release-drafter、labeler、issue 表单）
 const listDir = dir => (existsSync(dir) ? readdirSync(dir).map(f => join(dir, f)) : []);

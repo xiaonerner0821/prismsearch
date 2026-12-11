@@ -14,6 +14,16 @@ export function imageStatusOf(engine: SearchProvider): EngineStatus {
   return engine.getImageStatus ? engine.getImageStatus() : engine.getStatus();
 }
 
+/** 视频搜索可用性：引擎实现了独立判断就用它，否则视同网页可用性 */
+export function isVideoAvailable(engine: SearchProvider): boolean {
+  return engine.isVideoAvailable ? engine.isVideoAvailable() : engine.isAvailable();
+}
+
+/** 视频搜索统计：引擎有独立的视频统计就用它，否则视同网页统计 */
+export function videoStatusOf(engine: SearchProvider): EngineStatus {
+  return engine.getVideoStatus ? engine.getVideoStatus() : engine.getStatus();
+}
+
 export class EngineRegistry {
   private engines: Map<string, SearchProvider> = new Map();
 
@@ -45,6 +55,11 @@ export class EngineRegistry {
   // 获取支持图片搜索的可用引擎（图片有独立熔断：网页熔断不影响图片，反之亦然）
   getImageSearchAvailable(): SearchProvider[] {
     return this.getAll().filter(e => typeof e.imageSearch === 'function' && isImageAvailable(e));
+  }
+
+  // 获取支持视频搜索的可用引擎（视频同样有独立熔断）
+  getVideoSearchAvailable(): SearchProvider[] {
+    return this.getAll().filter(e => typeof e.videoSearch === 'function' && isVideoAvailable(e));
   }
 
   // 获取所有引擎状态

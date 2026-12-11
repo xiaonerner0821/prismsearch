@@ -67,6 +67,8 @@ engines:
     # 留空沿用内置默认（如百度为 cn/hk/tw 与 zh 系语言），写了则整体替换内置值。
     # regions: [cn, hk, tw]
     # languages: [zh, zh-CN]
+    # 百度同时提供网页 / 图片 / 视频三种搜索，三者各自有独立的熔断与统计；
+    # 视频搜索走 /sf/vsearch 视频竖版，支持翻页
 
   # 以下引擎已实现，默认关闭。改成 enabled: true 即可启用
   - name: duckduckgo
@@ -75,6 +77,7 @@ engines:
     enabled: false
   - name: so
     enabled: false
+  # 搜狗：网页搜索与视频搜索（video_search 走 v.sogou.com 视频竖版，不支持翻页）
   - name: sogou
     enabled: false
 
@@ -95,7 +98,7 @@ wechat:
 
 # ---------------- 搜索 ----------------
 search:
-  # 单次 web_search / image_search 整条降级链的总时长上限（毫秒）；
+  # 单次 web_search / image_search / video_search 整条降级链的总时长上限（毫秒）；
   # 超时后不再尝试后续引擎，避免多个引擎依次超时导致客户端长时间挂起
   deadlineMs: 45000
   # 去广告第二层：按落地链接（广告跳转域名、付费投放追踪参数）再过滤一遍；

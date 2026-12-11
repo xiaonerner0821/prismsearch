@@ -6,7 +6,7 @@
 
 import type { SearchRequest, SearchProvider } from './engine-interface.js';
 import type { EngineRegistry } from './engine-registry.js';
-import { imageStatusOf, isImageAvailable } from './engine-registry.js';
+import { imageStatusOf, isImageAvailable, isVideoAvailable, videoStatusOf } from './engine-registry.js';
 import type { EngineConfig } from '../config/config-schema.js';
 import { BUILTIN_ENGINES } from '../config/config-schema.js';
 
@@ -99,6 +99,48 @@ export class EngineSelector {
         score: this.calculateScore(engine, request, imageStatusOf(engine)) + this.fallbackBonus(engine.name, crossOriginOrder),
       }))
       .sort((a, b) => b.score - a.score)
+      .map(s => s.engine);
+  }
+
+  /**
+   * 返回按优先级排序的视频搜索引擎候选列表。
+   * supportsPaging 用来把不支持翻页的引擎排到后面（请求的是第 2 页及以后时）。
+   */
+  rankForVideo(request: SearchRequest, registry: EngineRegistry, supportsPaging?: (engine: string) => boolean): SearchProvider[] {
+    if (request.engine) {
+      const specified = registry.get(request.engine);
+      const supportsVideo = specified && typeof specified.videoSearch === 'function';
+      // 显式指定了不支持视频搜索的引擎：只有它能满足，直接报无候选
+      if (specified && !supportsVideo) return [];
+
+      const rest = this.rankAllForVideo(request, registry, supportsPaging).filter(e => e.name !== request.engine);
+      if (specified && supportsVideo && isVideoAvailable(specified)) {
+        return [specified, ...rest];
+      }
+      return rest;
+    }
+    return this.rankAllForVideo(request, registry, supportsPaging);
+  }
+
+  // 对支持视频搜索的可用引擎按综合评分排序（视频用视频自己的统计与 crossOrigin 顺序）
+  private rankAllForVideo(
+    request: SearchRequest,
+    registry: EngineRegistry,
+    supportsPaging?: (engine: string) => boolean,
+  ): SearchProvider[] {
+    const available = registry.getVideoSearchAvailable();
+    if (available.length === 0) return [];
+
+    const crossOriginOrder = this.crossOriginOf(request.engine);
+    // 翻页请求：能翻页的引擎优先，避免降级到一个只会重复第 1 页的引擎
+    const pagingRank = (engine: string): number => ((request.page ?? 1) > 1 && supportsPaging ? (supportsPaging(engine) ? 0 : 1) : 0);
+    return available
+      .map(engine => ({
+        engine,
+        paging: pagingRank(engine.name),
+        score: this.calculateScore(engine, request, videoStatusOf(engine)) + this.fallbackBonus(engine.name, crossOriginOrder),
+      }))
+      .sort((a, b) => a.paging - b.paging || b.score - a.score)
       .map(s => s.engine);
   }
 

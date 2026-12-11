@@ -1,6 +1,6 @@
 # dsh-plugin-prismsearch
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle for [PrismSearch](https://github.com/xiaonerner0821/prismsearch): multi-engine web, image and WeChat search plus page/PDF fetching, with no search account or API key required.
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle for [PrismSearch](https://github.com/xiaonerner0821/prismsearch): multi-engine web, image, video and WeChat search plus page/PDF/image/video fetching, with no search account or API key required.
 
 Installing this bundle adds two rows to your DSH profile:
 

@@ -32,7 +32,10 @@ export class UnsupportedContentTypeError extends Error {
   readonly code = 'UNSUPPORTED_CONTENT_TYPE';
 
   constructor(readonly contentType: string | undefined) {
-    super(`不支持的内容类型: ${contentType ?? '未声明（疑似二进制）'}（fetch_page 只抓取文本类页面）`);
+    super(
+      `不支持的内容类型: ${contentType ?? '未声明（疑似二进制）'}（fetch_page 只抓取文本类页面；` +
+      `图片请用 fetch_image，视频页面的媒体地址请用 fetch_video）`,
+    );
     this.name = 'UnsupportedContentTypeError';
   }
 }

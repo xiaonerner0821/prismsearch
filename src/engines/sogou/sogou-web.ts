@@ -5,10 +5,11 @@
 
 import * as cheerio from 'cheerio';
 import type { AnyNode } from 'domhandler';
-import type { SearchProvider, SearchRequest, SearchResponse, SearchResult, EngineStatus } from '../engine-interface.js';
+import type { SearchProvider, SearchRequest, SearchResponse, SearchResult, EngineStatus, VideoSearchRequest, VideoSearchResponse } from '../engine-interface.js';
 import { EngineBlockedError, pickMeaningfulError } from '../engine-interface.js';
 import type { EngineConfig } from '../../config/config-schema.js';
 import { EngineStats } from '../engine-stats.js';
+import { SogouVideoEngine } from './sogou-video.js';
 
 import { assertParsed, fetchRedirectTarget, fetchSearchPage, ScraperHttpError, type ScraperFetchResult } from '../scraper-http.js';
 import { isAdElement } from '../ad-filter.js';
@@ -44,7 +45,9 @@ export class SogouWebEngine implements SearchProvider {
   readonly displayName = '搜狗搜索';
   private config: EngineConfig;
   private stats = new EngineStats();
+  private videoStats = new EngineStats();
   private lastError?: string;
+  private videoEngine?: SogouVideoEngine;
 
   constructor(config: EngineConfig) {
     this.config = config;
@@ -327,6 +330,22 @@ export class SogouWebEngine implements SearchProvider {
     return results;
   }
 
+  // 视频搜索（委托给 SogouVideoEngine；v.sogou.com 与网页搜索不是同一站点）
+  async videoSearch(request: VideoSearchRequest): Promise<VideoSearchResponse> {
+    if (!this.videoEngine) {
+      this.videoEngine = new SogouVideoEngine(this.config);
+    }
+    const startTime = Date.now();
+    try {
+      const result = await this.videoEngine.search(request);
+      this.videoStats.record(true, Date.now() - startTime);
+      return result;
+    } catch (error) {
+      this.videoStats.record(false, Date.now() - startTime, error);
+      throw error;
+    }
+  }
+
   getStatus(): EngineStatus {
     return {
       name: this.name,
@@ -343,7 +362,16 @@ export class SogouWebEngine implements SearchProvider {
     return this.stats.isAvailable();
   }
 
-  tryAcquire(): boolean {
-    return this.stats.tryAcquire();
+  isVideoAvailable(): boolean {
+    if (!this.config.enabled) return false;
+    return this.videoStats.isAvailable();
+  }
+
+  getVideoStatus(): EngineStatus {
+    return this.videoStats.toStatus(this.name, this.isVideoAvailable());
+  }
+
+  tryAcquire(kind: 'web' | 'image' | 'video' = 'web'): boolean {
+    return kind === 'video' ? this.videoStats.tryAcquire() : this.stats.tryAcquire();
   }
 }

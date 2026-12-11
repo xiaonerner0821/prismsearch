@@ -4,12 +4,13 @@
 
 import * as cheerio from 'cheerio';
 import type { AnyNode } from 'domhandler';
-import type { SearchProvider, SearchRequest, SearchResponse, SearchResult, EngineStatus, ImageSearchRequest, ImageSearchResponse } from '../engine-interface.js';
+import type { SearchProvider, SearchRequest, SearchResponse, SearchResult, EngineStatus, ImageSearchRequest, ImageSearchResponse, VideoSearchRequest, VideoSearchResponse } from '../engine-interface.js';
 import { EngineBlockedError, pickMeaningfulError } from '../engine-interface.js';
 import { TIME_RANGE_DAYS } from '../engine-capabilities.js';
 import type { EngineConfig } from '../../config/config-schema.js';
 import { EngineStats } from '../engine-stats.js';
 import { BaiduImageEngine } from './baidu-image.js';
+import { BaiduVideoEngine } from './baidu-video.js';
 import { assertParsed, fetchSearchPage } from '../scraper-http.js';
 import { isAdElement } from '../ad-filter.js';
 
@@ -19,8 +20,10 @@ export class BaiduWebEngine implements SearchProvider {
   private config: EngineConfig;
   private stats = new EngineStats();
   private imageStats = new EngineStats();
+  private videoStats = new EngineStats();
   private lastError?: string;
   private imageEngine?: BaiduImageEngine;
+  private videoEngine?: BaiduVideoEngine;
 
   constructor(config: EngineConfig) {
     this.config = config;
@@ -201,6 +204,22 @@ export class BaiduWebEngine implements SearchProvider {
     }
   }
 
+  // 视频搜索（委托给 BaiduVideoEngine）
+  async videoSearch(request: VideoSearchRequest): Promise<VideoSearchResponse> {
+    if (!this.videoEngine) {
+      this.videoEngine = new BaiduVideoEngine(this.config);
+    }
+    const startTime = Date.now();
+    try {
+      const result = await this.videoEngine.search(request);
+      this.videoStats.record(true, Date.now() - startTime);
+      return result;
+    } catch (error) {
+      this.videoStats.record(false, Date.now() - startTime, error);
+      throw error;
+    }
+  }
+
   getStatus(): EngineStatus {
     return {
       name: this.name,
@@ -226,7 +245,18 @@ export class BaiduWebEngine implements SearchProvider {
     return this.imageStats.toStatus(this.name, this.isImageAvailable());
   }
 
-  tryAcquire(kind: 'web' | 'image'): boolean {
-    return kind === 'image' ? this.imageStats.tryAcquire() : this.stats.tryAcquire();
+  isVideoAvailable(): boolean {
+    if (!this.config.enabled) return false;
+    return this.videoStats.isAvailable();
+  }
+
+  getVideoStatus(): EngineStatus {
+    return this.videoStats.toStatus(this.name, this.isVideoAvailable());
+  }
+
+  tryAcquire(kind: 'web' | 'image' | 'video'): boolean {
+    if (kind === 'image') return this.imageStats.tryAcquire();
+    if (kind === 'video') return this.videoStats.tryAcquire();
+    return this.stats.tryAcquire();
   }
 }

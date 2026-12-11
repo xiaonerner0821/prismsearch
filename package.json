@@ -1,6 +1,6 @@
 {
   "name": "prismsearch",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "A multi-engine web search MCP server - PrismSearch / 多引擎网页搜索 MCP 服务器",
   "mcpName": "io.github.xiaonerner0821/prismsearch",
   "license": "Apache-2.0",
@@ -42,6 +42,9 @@
     "search",
     "web-search",
     "image-search",
+    "video-search",
+    "image-download",
+    "video-download",
     "prismsearch",
     "model-context-protocol",
     "claude",

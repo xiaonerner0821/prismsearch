@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.xiaonerner0821/prismsearch",
   "title": "PrismSearch",
-  "description": "Multi-engine web, image and WeChat search with page/PDF fetching over local MCP stdio.",
+  "description": "Multi-engine web, image and video search with page/PDF/image/video fetching over MCP stdio.",
   "repository": {
     "url": "https://github.com/xiaonerner0821/prismsearch",
     "source": "github"
   },
   "websiteUrl": "https://github.com/xiaonerner0821/prismsearch#readme",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "prismsearch",
-      "version": "0.3.3",
+      "version": "0.4.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

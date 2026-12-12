@@ -5,6 +5,12 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.2] - 2026-12-12
+
+### 变更
+
+- 可选依赖 `playwright` 的版本下限从 `^1.64.1` 放宽到 `^1.55.1`：`browser` 抓取用到的 API（`launch` / `newContext` / `addInitScript` / `setExtraHTTPHeaders` / `route` / `goto` / `waitForSelector` / `content`）在 1.55.1 上均已具备，放宽后项目里已装有较旧 Playwright 的用户可以直接复用现有安装与已下载的浏览器，不必再嵌套安装一份、重复下载约 1 GB 的 Chromium。下限停在 1.55.1 是因为低于该版本的 Playwright 在下载浏览器时不校验 SSL 证书（`npm audit` 判为 high），网络被劫持时可能装入被篡改的浏览器。仓库的 `package-lock.json` 仍锁定 1.66.0，本地开发与 CI 继续在最新版上验证
+
 ## [0.4.1] - 2026-12-11
 
 > 0.4.0 的 tag 已推送，但发布流水线在 `verify` 阶段的依赖审计失败，npm 上从未发布 0.4.0（镜像、GitHub Release 同样未生成）；按「不复用已公开 tag」的规则，本次以 0.4.1 发布同一批功能并附带下面的依赖修复。
@@ -229,7 +235,8 @@
 - 代理池，支持轮询与失败冷却
 - Docker 多阶段构建与 docker-compose 编排
 
-[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.1...HEAD
+[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.2...v0.3.3

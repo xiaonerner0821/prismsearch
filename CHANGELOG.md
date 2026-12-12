@@ -5,6 +5,16 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.3] - 2026-12-12
+
+### 修复
+
+- `list_engines` 的 `outputSchema` 缺少 `videoCapabilities` 字段（0.4.0 引入 `video_search` 时 handler 开始返回该字段，schema 没跟上）：返回值与声明不一致，凡是按 `outputSchema` 校验 `structuredContent` 的 MCP 客户端都会以 `data/engines/N must NOT have additional properties` 拒绝整次调用。受影响的是支持视频搜索的引擎（百度、搜狗），其余工具不受影响
+
+### 测试
+
+- 新增输出契约守卫：把 `list_engines` 的真实返回值与 `z.toJSONSchema(listEnginesOutput)` 逐层比对，出现未声明字段即失败。之所以不能只依赖 zod 的 `.parse()`，是因为它会**静默丢弃**多余字段，而客户端按 JSON Schema（对象默认 `additionalProperties: false`）校验才会报错——这正是该缺陷从 0.4.0 漏到 0.4.2 的原因
+
 ## [0.4.2] - 2026-12-12
 
 ### 变更
@@ -235,7 +245,8 @@
 - 代理池，支持轮询与失败冷却
 - Docker 多阶段构建与 docker-compose 编排
 
-[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.2...HEAD
+[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/xiaonerner0821/prismsearch/compare/v0.3.3...v0.4.0

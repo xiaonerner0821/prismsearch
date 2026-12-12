@@ -14,6 +14,29 @@ import type { CacheProvider } from '../../src/cache/cache-interface.js';
 import { normalizeUrl, deduplicateResults } from '../../src/utils/dedup.js';
 import { ApiKeyManager } from '../../src/utils/api-key-manager.js';
 import { handleListEngines } from '../../src/tools/list-engines.js';
+import { listEnginesOutput } from '../../src/tools/tool-schemas.js';
+import { z } from 'zod';
+
+/**
+ * 递归找出 payload 里输出 schema 未声明的字段。
+ * MCP 客户端是拿 zod 生成的 JSON Schema（对象默认 additionalProperties:false）校验 structuredContent 的，
+ * 只要 handler 多返回一个字段，整次工具调用就会以
+ * 「data/engines/N must NOT have additional properties」被拒绝——而 zod 自身的 .parse() 会静默丢弃多余字段，
+ * 所以必须按 JSON Schema 逐层比对，不能只靠 parse 是否抛错。
+ */
+function undeclaredKeys(payload: unknown, schema: any, path = '$'): string[] {
+  if (Array.isArray(payload)) {
+    return payload.flatMap((item, i) => undeclaredKeys(item, schema?.items ?? {}, `${path}[${i}]`));
+  }
+  if (payload && typeof payload === 'object') {
+    const props = schema?.properties ?? {};
+    const extra = Object.keys(payload as object).filter(k => !(k in props)).map(k => `${path}.${k}`);
+    const nested = Object.entries(payload as Record<string, unknown>)
+      .flatMap(([k, v]) => (k in props ? undeclaredKeys(v, props[k], `${path}.${k}`) : []));
+    return [...extra, ...nested];
+  }
+  return [];
+}
 
 const OPTS = { failureThreshold: 2, baseCooldownMs: 1000, maxCooldownMs: 8000 };
 
@@ -63,6 +86,7 @@ function fakeEngine(name: string, opts: {
   available?: boolean;
   imageAvailable?: boolean;
   image?: boolean;
+  video?: boolean;
   acquire?: boolean;
   search?: (req: SearchRequest) => Promise<SearchResponse>;
 } = {}): SearchProvider {
@@ -75,6 +99,9 @@ function fakeEngine(name: string, opts: {
   if (opts.image) {
     engine.imageSearch = async () => ({ results: [], engine: name, searchTime: 0, cached: false, page: 1, hasMore: false });
     engine.isImageAvailable = () => opts.imageAvailable ?? true;
+  }
+  if (opts.video) {
+    engine.videoSearch = async () => ({ results: [], engine: name, searchTime: 0, cached: false, page: 1, hasMore: false });
   }
   if (opts.acquire !== undefined) engine.tryAcquire = () => opts.acquire!;
   return engine;
@@ -368,6 +395,20 @@ describe('list_engines 图片统计', () => {
     });
     expect(res.engines.find(e => e.name === 'baidu')!.capabilities).toEqual({ safeSearch: false, region: false, language: false, timeRange: true });
     expect(res.engines.find(e => e.name === 'google')!.capabilities.timeRange).toBe(true);
+  });
+
+  it('支持视频搜索的引擎带 videoCapabilities，且整个响应能通过输出 schema 校验', () => {
+    const base = { type: 'scraper', enabled: true, priority: 1, regions: [] };
+    const res = handleListEngines({
+      engineRegistry: registryOf([fakeEngine('baidu', { video: true }), fakeEngine('google')]),
+      config: { engines: [{ ...base, name: 'baidu' }, { ...base, name: 'google' }] } as never,
+    });
+    expect(res.engines.find(e => e.name === 'baidu')!.videoCapabilities).toEqual({ paging: true });
+    expect(res.engines.find(e => e.name === 'google')!.videoCapabilities).toBeUndefined();
+    // 回归 0.4.0 引入的缺陷：handler 多返回 videoCapabilities 但输出 schema 未声明，
+    // 校验 outputSchema 的 MCP 客户端会以「engines/N must NOT have additional properties」拒绝整次调用
+    const jsonSchema = z.toJSONSchema(listEnginesOutput, { io: 'output', reused: 'inline' });
+    expect(undeclaredKeys(res, jsonSchema)).toEqual([]);
   });
 });
 

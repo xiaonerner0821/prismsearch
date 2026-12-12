@@ -276,6 +276,10 @@ export const listEnginesOutput = z.object({
       lastUsed: z.number().optional(),
       lastError: z.string().optional(),
     }).optional(),
+    /** 视频竖版能力声明（仅支持视频搜索的引擎有）；目前只有能否翻页 */
+    videoCapabilities: z.object({
+      paging: z.boolean(),
+    }).optional(),
   })),
   totalConfigured: z.number(),
   totalEnabled: z.number(),

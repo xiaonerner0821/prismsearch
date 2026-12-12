@@ -1,6 +1,6 @@
 {
   "name": "prismsearch",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "A multi-engine web search MCP server - PrismSearch / 多引擎网页搜索 MCP 服务器",
   "mcpName": "io.github.xiaonerner0821/prismsearch",
   "license": "Apache-2.0",
@@ -106,7 +106,7 @@
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "playwright": "^1.64.1"
+    "playwright": "^1.55.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

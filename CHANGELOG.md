@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.5.0] - 2026-12-14
 
 ### 修复
 
@@ -261,7 +261,8 @@
 - 代理池，支持轮询与失败冷却
 - Docker 多阶段构建与 docker-compose 编排
 
-[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.3...HEAD
+[未发布]: https://github.com/xiaonerner0821/prismsearch/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/xiaonerner0821/prismsearch/compare/v0.4.0...v0.4.1

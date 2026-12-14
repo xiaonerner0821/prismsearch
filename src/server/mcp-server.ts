@@ -414,6 +414,7 @@ export function createMcpServer(holder: RuntimeHolder): McpServer {
           engineSelector: rt.engineSelector,
           limiters: rt.engineLimiters,
           deadlineMs: rt.config.search.deadlineMs,
+          engineTimeoutMs: rt.config.search.engineTimeoutMs,
           adFilter: rt.config.search.adFilter,
           onProgress: progressNotifier(ctx.mcpReq),
         }, ctx.mcpReq.signal);
@@ -444,6 +445,7 @@ export function createMcpServer(holder: RuntimeHolder): McpServer {
           ssrfGuard: rt.ssrfGuard,
           limiters: rt.engineLimiters,
           deadlineMs: rt.config.search.deadlineMs,
+          engineTimeoutMs: rt.config.search.engineTimeoutMs,
         }, ctx.mcpReq.signal);
         return okResult(response);
       } catch (error) {
@@ -471,6 +473,7 @@ export function createMcpServer(holder: RuntimeHolder): McpServer {
           engineSelector: rt.engineSelector,
           limiters: rt.engineLimiters,
           deadlineMs: rt.config.search.deadlineMs,
+          engineTimeoutMs: rt.config.search.engineTimeoutMs,
         }, ctx.mcpReq.signal);
         return okResult(response);
       } catch (error) {

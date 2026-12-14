@@ -9,13 +9,22 @@
 # 未设置 PRISMSEARCH_AUTH_TOKENS（或 security.auth）时直接拒绝启动，不会裸奔暴露。
 #
 # 基础镜像按 digest 固定（tag 仅便于阅读）。升级时更新 digest：
-#   https://hub.docker.com/_/node/tags?name=22-alpine
+#   https://hub.docker.com/_/node/tags?name=22-bookworm-slim
+#
+# 为什么用 Debian slim（glibc）而不是 alpine（musl）：
+# better-sqlite3 的预编译二进制只覆盖 glibc 平台。alpine 上 `npm ci` 会退化为
+# node-gyp 源码编译，在发布流水线的 QEMU arm64 构建里实测超过 6 小时（GitHub Actions
+# 单个 job 上限），导致 v0.4.3 的主镜像构建被取消、GHCR 与 GitHub Release 缺失。
+# 换成 glibc 后两个架构都走预编译包；顺带解决了「镜像内启用浏览器」需要 glibc 的
+# 限制（Chromium 不支持 musl）。
 
 # 阶段1：安装依赖并构建 TypeScript
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS builder
+FROM node:22-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS builder
 WORKDIR /app
-# 没有匹配的预编译包时（如 QEMU 构建 arm64），better-sqlite3 需要从源码编译
-RUN apk add --no-cache python3 make g++
+# 预编译包缺失时的兜底编译工具链（构建阶段用，不进运行镜像）
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 # playwright 是可选依赖，镜像内不使用；构建期也不下载浏览器二进制
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY package.json package-lock.json ./
@@ -29,7 +38,7 @@ RUN npm run build \
     && npm cache clean --force
 
 # 阶段2：生产运行环境
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS runner
+FROM node:22-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS runner
 WORKDIR /app
 
 COPY --from=builder /app/package.json ./
@@ -44,9 +53,9 @@ COPY LICENSE NOTICE ./
 RUN mkdir -p /app/data /app/logs
 
 # 创建非root用户
-RUN addgroup -g 1001 prismsearch && \
-    adduser -u 1001 -G prismsearch -s /bin/sh -D prismsearch && \
-    chown -R prismsearch:prismsearch /app
+RUN groupadd -g 1001 prismsearch \
+    && useradd -u 1001 -g prismsearch -s /bin/sh -m prismsearch \
+    && chown -R prismsearch:prismsearch /app
 
 USER prismsearch
 
@@ -61,21 +70,20 @@ ENV PRISMSEARCH_FETCHER_BROWSER_ENABLED=false
 
 EXPOSE 3000
 
-# 健康检查（/health 无需鉴权）
+# 健康检查（/health 无需鉴权）；用 node 自带 fetch，避免依赖 wget/curl
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-  CMD wget -q --spider http://127.0.0.1:3000/health || exit 1
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PRISMSEARCH_SERVER_PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "dist/index.js"]
 
 # ============================================================
 # 可选：在容器内启用浏览器渲染（更推荐用 TS Worker）
-# 1. 两个阶段的基础镜像都换成 node:22-bookworm-slim（Chromium 不支持 musl），
-#    builder 阶段的 apk add 改为 apt-get install python3 make g++
-# 2. builder 阶段去掉 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD，
+# 基础镜像已是 glibc，无需更换；只需三步：
+# 1. builder 阶段去掉 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD，
 #    npm prune 改为只 --omit=dev（保留 playwright）
-# 3. runner 阶段追加（需 root，放在 USER prismsearch 之前）：
+# 2. runner 阶段追加（需 root，放在 USER prismsearch 之前）：
 #      ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 #      RUN npx playwright install --with-deps chromium && \
 #          chown -R prismsearch:prismsearch /ms-playwright
-# 4. 去掉 PRISMSEARCH_FETCHER_BROWSER_ENABLED=false（或运行时覆盖为 true）
+# 3. 去掉 PRISMSEARCH_FETCHER_BROWSER_ENABLED=false（或运行时覆盖为 true）
 # ============================================================

@@ -34,6 +34,8 @@ export interface VideoSearchToolDeps {
   limiters?: EngineRateLimiters;
   /** 整个降级循环的总时长上限（毫秒） */
   deadlineMs?: number;
+  /** 单个引擎一次尝试的时长上限（毫秒），包含在 deadlineMs 之内 */
+  engineTimeoutMs?: number;
 }
 
 function deduplicateVideoResults(results: VideoSearchResult[]): VideoSearchResult[] {
@@ -110,6 +112,7 @@ async function searchVideosUncached(
     kind: 'video',
     isEmpty: !req.engine && page === 1 ? (r: VideoSearchResponse) => r.results.length === 0 : undefined,
     deadlineMs: deps.deadlineMs,
+    engineTimeoutMs: deps.engineTimeoutMs,
     invoke: (e, sig) => {
       if (typeof e.videoSearch !== 'function') throw new Error('不支持视频搜索');
       return e.videoSearch({ ...req, signal: sig });

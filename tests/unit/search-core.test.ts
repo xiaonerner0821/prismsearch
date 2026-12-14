@@ -169,6 +169,32 @@ describe('EngineSelector', () => {
 });
 
 describe('runWithFallback', () => {
+  it('单个引擎超过 engineTimeoutMs 即被放弃，降级引擎仍能拿到时间', async () => {
+    const slow = fakeEngine('slow', { search: () => new Promise<SearchResponse>(() => { /* 永不返回 */ }) });
+    const fast = fakeEngine('fast');
+    const started = Date.now();
+    const r = await runWithFallback({
+      candidates: [slow, fast], query: 'q', kind: 'web',
+      engineTimeoutMs: 120,
+      deadlineMs: 5_000,
+      invoke: (e, signal) => e.search({ query: 'q', signal }),
+    });
+    expect(r.engine).toBe('fast');
+    expect(r.attempts.find(a => a.engine === 'slow')!.reason).toBe('engine timeout (120ms)');
+    // 慢引擎被上限掐断，而不是把 5s 总预算吃光
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('引擎上限之外仍受整体 deadlineMs 约束', async () => {
+    const slow = fakeEngine('slow', { search: () => new Promise<SearchResponse>(() => {}) });
+    await expect(runWithFallback({
+      candidates: [slow], query: 'q', kind: 'web',
+      engineTimeoutMs: 10_000,   // 单引擎上限比总预算大
+      deadlineMs: 100,
+      invoke: (e, signal) => e.search({ query: 'q', signal }),
+    })).rejects.toBeInstanceOf(NoEngineAvailableError);
+  });
+
   it('熔断中 / 探测名额被占用的引擎跳过且不消耗限流配额', async () => {
     const limiters = new EngineRateLimiters([
       { name: 'a', rateLimit: { maxRequests: 1, windowMs: 60_000 } },

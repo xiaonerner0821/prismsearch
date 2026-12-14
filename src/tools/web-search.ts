@@ -39,6 +39,8 @@ export interface WebSearchToolDeps {
   limiters?: EngineRateLimiters;
   /** 整个降级循环的总时长上限（毫秒） */
   deadlineMs?: number;
+  /** 单个引擎一次尝试的时长上限（毫秒），包含在 deadlineMs 之内 */
+  engineTimeoutMs?: number;
   /** 每次向一个引擎发起请求前回调（MCP 层据此发 notifications/progress） */
   onProgress?: (event: SearchProgress) => void;
   /** 按落地链接再过滤一遍广告（默认开启；引擎解析层的广告过滤不受影响） */
@@ -263,6 +265,7 @@ async function searchUncached(
     // 翻页时换引擎会让页与页之间的结果对不上
     isEmpty: !req.engine && page === 1 ? (r: SearchResponse) => r.results.length === 0 : undefined,
     deadlineMs: deps.deadlineMs,
+    engineTimeoutMs: deps.engineTimeoutMs,
     invoke: (e, sig) => e.search({ ...req, count: fetchCount, signal: sig }),
     onAttempt: progressReporter(deps, candidates.length, '正在使用引擎'),
   });
@@ -352,6 +355,7 @@ async function searchAggregate(
     query: req.query,
     kind: 'web',
     deadlineMs: deps.deadlineMs,
+    engineTimeoutMs: deps.engineTimeoutMs,
     invoke: (e, sig) => e.search({ ...req, count: fetchCount, signal: sig }),
     onAttempt: progressReporter(deps, fanout, '并发查询引擎'),
   });

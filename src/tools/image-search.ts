@@ -38,6 +38,8 @@ export interface ImageSearchToolDeps {
   limiters?: EngineRateLimiters;
   /** 整个降级循环的总时长上限（毫秒） */
   deadlineMs?: number;
+  /** 单个引擎一次尝试的时长上限（毫秒），包含在 deadlineMs 之内 */
+  engineTimeoutMs?: number;
 }
 
 const THUMBNAIL_CONCURRENCY = 5;
@@ -177,6 +179,7 @@ async function searchImagesUncached(
     kind: 'image',
     isEmpty: !req.engine && page === 1 ? (r: ImageSearchResponse) => r.results.length === 0 : undefined,
     deadlineMs: deps.deadlineMs,
+    engineTimeoutMs: deps.engineTimeoutMs,
     invoke: (e, sig) => {
       if (typeof e.imageSearch !== 'function') throw new Error('不支持图片搜索');
       return e.imageSearch({ ...req, count: fetchCount, signal: sig });

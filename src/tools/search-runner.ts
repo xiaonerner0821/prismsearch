@@ -99,6 +99,12 @@ export interface RunSearchOptions<T> {
   signal?: AbortSignal;
   /** 整个降级循环的总时长上限（毫秒）；不设则只受各引擎自身超时约束 */
   deadlineMs?: number;
+  /**
+   * 单个引擎一次尝试的时长上限（毫秒），包含在 deadlineMs 之内。
+   * 超出即视为该引擎失败并换下一个，把剩余预算留给后续引擎；
+   * 不设时每个引擎都能占用整段总预算（慢引擎会饿死降级链）。
+   */
+  engineTimeoutMs?: number;
   /** signal 已合并客户端取消与整体截止时间，引擎应把它传给底层请求 */
   invoke: (engine: SearchProvider, signal?: AbortSignal) => Promise<T>;
   /**
@@ -174,6 +180,22 @@ function combinedSignal(opts: Pick<RunSearchOptions<unknown>, 'signal' | 'deadli
 }
 
 /**
+ * 为单次引擎尝试套上「引擎上限」，并与总预算信号合并。
+ *
+ * 返回的 cap 用于事后判断这一次到底是被单引擎上限掐断（可以立刻换下一个引擎），
+ * 还是整个预算/客户端取消了（不该再继续尝试）。
+ */
+function attemptSignal(
+  base: AbortSignal | undefined,
+  engineTimeoutMs: number | undefined,
+): { signal: AbortSignal | undefined; engineCap?: AbortSignal } {
+  if (engineTimeoutMs === undefined || engineTimeoutMs <= 0) return { signal: base };
+  const cap = AbortSignal.timeout(engineTimeoutMs);
+  if (!base) return { signal: cap, engineCap: cap };
+  return { signal: AbortSignal.any([base, cap]), engineCap: cap };
+}
+
+/**
  * 发请求前的准入检查：熔断 → 限流 → 申请执行名额。
  * 不通过时把原因记进 attempts 并返回 false。
  */
@@ -208,11 +230,16 @@ function admit(
 function recordFailure(
   engine: string,
   error: unknown,
-  opts: Pick<RunSearchOptions<unknown>, 'kind' | 'limiters'>,
+  opts: Pick<RunSearchOptions<unknown>, 'kind' | 'limiters' | 'engineTimeoutMs'>,
   attempts: Array<{ engine: string; reason: string }>,
+  engineCap?: AbortSignal,
 ): void {
   const logger = getLogger();
-  const reason = error instanceof Error ? error.message : String(error);
+  // 单引擎上限触发：明确标注是被本侧掐断，而不是引擎自己报错，便于排查「为什么换引擎了」
+  const capped = engineCap?.aborted === true && opts.engineTimeoutMs !== undefined;
+  const reason = capped
+    ? `engine timeout (${opts.engineTimeoutMs}ms)`
+    : error instanceof Error ? error.message : String(error);
   attempts.push({ engine, reason });
   if (statusOf(error) === 429) {
     const cooldown = retryAfterOf(error) ?? DEFAULT_429_COOLDOWN_MS;
@@ -249,13 +276,14 @@ export async function runConcurrent<T>(opts: RunConcurrentOptions<T>): Promise<A
     } catch {
       // 进度通知只是附加信息
     }
+    const { signal: attemptSig, engineCap } = attemptSignal(signal, opts.engineTimeoutMs);
     try {
       getLogger().info('执行搜索（聚合）', { kind: opts.kind, engine: engine.name, query: redactQuery(opts.query) });
-      const value = await raceAbort(opts.invoke(engine, signal), signal);
+      const value = await raceAbort(opts.invoke(engine, attemptSig), attemptSig);
       return { engine: engine.name, value };
     } catch (error) {
       if (isCallerInputError(error)) throw error;
-      recordFailure(engine.name, error, opts, attempts);
+      recordFailure(engine.name, error, opts, attempts, engineCap);
       return undefined;
     }
   }));
@@ -297,9 +325,10 @@ export async function runWithFallback<T>(opts: RunSearchOptions<T>): Promise<{
     } catch {
       // 进度通知只是附加信息
     }
+    const { signal: attemptSig, engineCap } = attemptSignal(signal, opts.engineTimeoutMs);
     try {
       logger.info('执行搜索', { kind: opts.kind, engine: engine.name, query: redactQuery(opts.query) });
-      const value = await raceAbort(opts.invoke(engine, signal), signal);
+      const value = await raceAbort(opts.invoke(engine, attemptSig), attemptSig);
       if (opts.isEmpty?.(value)) {
         attempts.push({ engine: engine.name, reason: 'empty result' });
         logger.info('引擎返回空结果，换一个引擎再试', { kind: opts.kind, engine: engine.name });
@@ -310,7 +339,7 @@ export async function runWithFallback<T>(opts: RunSearchOptions<T>): Promise<{
     } catch (error) {
       // 调用方参数本身有问题：换哪个引擎都一样，直接返回，不再降级
       if (isCallerInputError(error)) throw error;
-      recordFailure(engine.name, error, opts, attempts);
+      recordFailure(engine.name, error, opts, attempts, engineCap);
     }
   }
 

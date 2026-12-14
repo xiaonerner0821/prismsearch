@@ -5,6 +5,22 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 修复
+
+- **单个引擎不再能吃光整条降级链的时间预算**：新增 `search.engineTimeoutMs`（默认 20000，包含在 `deadlineMs` 之内），每次向一个引擎发起尝试都套上独立上限，超出即判定该引擎失败并立刻换下一个，剩余预算留给后续引擎。此前排在前面的引擎（典型是 Google：会依次尝试主域名与 `.hk` / `.co.jp` / `.com.sg` 等备用域名，每次最长「请求超时 15s + 等结果容器 10s」）可以把 45s 总预算耗尽，降级引擎只能拿到残余时间甚至 0，最终被误报成「所有搜索引擎均失败」——看起来所有引擎都坏了，实际只有第一个慢。实测同一查询：改前 45s 全失败，改后 23.9s 由百度返回结果，并在 `warnings` 中说明 Google 触发了单引擎上限
+- 失败原因会区分「单引擎上限触发」与引擎自身报错：`attempts` 中记作 `engine timeout (20000ms)`，便于排查「为什么换引擎了」
+
+### 构建
+
+- **镜像基础镜像从 `node:22-alpine`（musl）换成 `node:22-bookworm-slim`（glibc）**：`better-sqlite3` 的预编译二进制只覆盖 glibc，alpine 上 `npm ci` 会退化为 node-gyp 源码编译，在发布流水线的 QEMU arm64 构建里实测超过 6 小时（GitHub Actions 单 job 上限），v0.4.3 的主镜像构建因此被取消——npm 包与两个 Worker 镜像发布成功，但 `ghcr.io/.../prismsearch:0.4.3` 与对应的 GitHub Release 缺失。换 glibc 后两个架构都走预编译包；顺带解开「镜像内启用浏览器」需要 glibc 的限制（Chromium 不支持 musl），文件末尾的启用步骤也相应简化
+- 镜像健康检查改用 Node 自带 `fetch`，不再依赖 `wget`/`curl`；非 root 用户创建改为 Debian 的 `groupadd`/`useradd`
+
+### 变更
+
+- `package.json` 增加 `allowScripts: { "better-sqlite3@12.10.0": true }`（`npm install-scripts approve better-sqlite3` 生成）：npm 11 默认不执行依赖的 install 脚本，`better-sqlite3` 需要 `node-gyp rebuild` 才能确保原生模块与当前 Node ABI 匹配，否则每次安装都会提示未审阅并可能留下不可用的二进制
+
 ## [0.4.3] - 2026-12-12
 
 ### 修复

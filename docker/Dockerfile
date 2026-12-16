@@ -19,7 +19,7 @@
 # 限制（Chromium 不支持 musl）。
 
 # 阶段1：安装依赖并构建 TypeScript
-FROM node:22-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS builder
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS builder
 WORKDIR /app
 # 预编译包缺失时的兜底编译工具链（构建阶段用，不进运行镜像）
 RUN apt-get update \
@@ -38,7 +38,7 @@ RUN npm run build \
     && npm cache clean --force
 
 # 阶段2：生产运行环境
-FROM node:22-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS runner
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS runner
 WORKDIR /app
 
 COPY --from=builder /app/package.json ./

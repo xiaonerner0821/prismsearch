@@ -5,6 +5,12 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.1] - 2026-12-18
+
+### 修复
+
+- **启用了浏览器抓取器后，`chrome-headless-shell` 会一直常驻**：Playwright 浏览器此前只在池关闭（进程退出或热重载）时才关闭，一次 Google 搜索或一次 `method=browser` 的 `fetch_page` 之后进程就在后台空转。现在浏览器池新增 `fetcher.browser.idleTimeoutMs`（默认 `60000`，`0` 表示保持常驻）：最后一个页面释放、没有排队请求时开始计时，超时后关闭浏览器进程；下次需要渲染时按需重新启动。`close()` 与热重载仍会立即关闭，正在使用的浏览器不会因超时被关掉。
+
 ## [0.5.0] - 2026-12-14
 
 ### 修复

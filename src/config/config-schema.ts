@@ -147,6 +147,8 @@ export const BrowserFetcherConfigSchema = z.object({
   browserType: z.enum(['chromium', 'firefox', 'webkit']).default('chromium'),
   maxPages: z.number().int().min(1).max(32).default(3),
   pageTimeout: positiveInt.default(30_000),
+  /** 浏览器空闲多久后自动关闭（毫秒）；0 表示不自动关闭。下次需要时再启动 */
+  idleTimeoutMs: z.number().int().min(0).default(60_000),
   headless: z.boolean().default(true),
   waitUntil: z.enum(['load', 'domcontentloaded', 'networkidle']).default('domcontentloaded'),
   /** 浏览器 UA；未设置时取 fetcher.userAgent 或内置 UA 池 */

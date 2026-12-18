@@ -85,6 +85,45 @@ describe('BrowserPool.close 与在途启动', () => {
     await pool.close();
     expect(browser.close).toHaveBeenCalledTimes(1);
   });
+
+  it('空闲超时后关闭浏览器，下次 acquire 再启动', async () => {
+    const pool = new BrowserPool({ ...config, idleTimeoutMs: 20 } as unknown as BrowserFetcherConfig);
+    const acquiring = pool.acquire();
+    for (let i = 0; i < 20 && !launchState.resolveLaunch; i++) await tick();
+    const first = fakeBrowser();
+    launchState.resolveLaunch!(first);
+    const pooled = await acquiring;
+    await pool.release(pooled);
+    await new Promise(r => setTimeout(r, 60));
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect((pool as unknown as { browser: unknown }).browser).toBeNull();
+
+    launchState.resolveLaunch = undefined;
+    const again = pool.acquire();
+    for (let i = 0; i < 20 && !launchState.resolveLaunch; i++) await tick();
+    expect(launchState.resolveLaunch).toBeTypeOf('function');
+    const second = fakeBrowser();
+    launchState.resolveLaunch!(second);
+    const pooledAgain = await again;
+    expect(second.newContext).toHaveBeenCalledTimes(1);
+    await pool.release(pooledAgain);
+    await pool.close();
+    expect(second.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('idleTimeoutMs 为 0 时浏览器保持常驻', async () => {
+    const pool = new BrowserPool({ ...config, idleTimeoutMs: 0 } as unknown as BrowserFetcherConfig);
+    const acquiring = pool.acquire();
+    for (let i = 0; i < 20 && !launchState.resolveLaunch; i++) await tick();
+    const browser = fakeBrowser();
+    launchState.resolveLaunch!(browser);
+    const pooled = await acquiring;
+    await pool.release(pooled);
+    await new Promise(r => setTimeout(r, 60));
+    expect(browser.close).not.toHaveBeenCalled();
+    await pool.close();
+    expect(browser.close).toHaveBeenCalledTimes(1);
+  });
 });
 
 function fetcherWithResponse(response: { status(): number; headers(): Record<string, string>; body?(): Promise<Uint8Array> } | null) {

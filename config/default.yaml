@@ -154,6 +154,8 @@ fetcher:
     browserType: chromium
     maxPages: 3
     pageTimeout: 30000
+    # 浏览器空闲多久后自动关闭（毫秒）；0 表示保持常驻。下次需要渲染时再启动
+    idleTimeoutMs: 60000
     headless: true
     # load / domcontentloaded / networkidle
     waitUntil: domcontentloaded

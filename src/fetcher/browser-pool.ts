@@ -87,6 +87,7 @@ export class BrowserPool {
   private activePages = 0;
   private pendingQueue: PendingAcquire[] = [];
   private closed = false;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(config: BrowserFetcherConfig) {
     this.config = config;
@@ -95,6 +96,7 @@ export class BrowserPool {
   /** 获取一个页面（信号量控制并发；先占槽再建页；排队支持超时与取消） */
   async acquire(options: AcquireOptions = {}): Promise<PooledPage> {
     if (this.closed) throw new Error('浏览器池已关闭');
+    this.clearIdleTimer();
 
     if (this.activePages < this.config.maxPages) {
       this.activePages++;
@@ -103,6 +105,7 @@ export class BrowserPool {
       } catch (error) {
         this.activePages--;
         this.dispatchPending();
+        this.scheduleIdleClose();
         throw error;
       }
     }
@@ -161,11 +164,13 @@ export class BrowserPool {
     this.activePages = Math.max(0, this.activePages - 1);
     // 不 await：当前请求立即结束，排队者的建页在后台继续
     void this.dispatchPending();
+    this.scheduleIdleClose();
   }
 
   /** 关闭浏览器池 */
   async close(): Promise<void> {
     this.closed = true;
+    this.clearIdleTimer();
     for (const pending of this.pendingQueue) {
       pending.reject(new Error('浏览器池已关闭'));
     }
@@ -191,24 +196,66 @@ export class BrowserPool {
 
   /** 浏览器崩溃 / 断开后的清理，使下次 acquire 重新启动 */
   private resetAfterDisconnect(): void {
+    const wasRunning = this.browser !== null;
     this.browser = null;
     this.launchPromise = null;
-    if (!this.closed) {
+    this.clearIdleTimer();
+    // 空闲关闭时引用已先行清空，只有意外断开才值得告警
+    if (!this.closed && wasRunning) {
       getLogger().warn('浏览器实例已断开，将在下次请求时重新启动');
+    }
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  /** 没有在用页面也没有排队者时，空闲一段时间后关掉浏览器进程，下次 acquire 再启动 */
+  private scheduleIdleClose(): void {
+    this.clearIdleTimer();
+    const idleMs = this.config.idleTimeoutMs ?? 0;
+    if (this.closed || !(idleMs > 0)) return;
+    if (this.activePages > 0 || this.pendingQueue.length > 0) return;
+    if (this.browser === null) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      void this.closeIdleBrowser();
+    }, idleMs);
+    this.idleTimer.unref?.();
+  }
+
+  private async closeIdleBrowser(): Promise<void> {
+    if (this.closed || this.activePages > 0 || this.pendingQueue.length > 0) return;
+    const browser = this.browser;
+    if (browser === null) return;
+    this.browser = null;
+    this.launchPromise = null;
+    try {
+      await browser.close();
+      getLogger().debug('浏览器空闲超时，已关闭实例');
+    } catch {
+      // 浏览器可能已退出
     }
   }
 
   // 处理排队请求（占槽后建页）；不阻塞调用者
   private async dispatchPending(): Promise<void> {
-    while (!this.closed && this.pendingQueue.length > 0 && this.activePages < this.config.maxPages) {
-      const next = this.pendingQueue.shift()!;
-      this.activePages++;
-      try {
-        next.resolve(await this.createPage());
-      } catch (error) {
-        this.activePages--;
-        next.reject(error instanceof Error ? error : new Error(String(error)));
+    try {
+      while (!this.closed && this.pendingQueue.length > 0 && this.activePages < this.config.maxPages) {
+        const next = this.pendingQueue.shift()!;
+        this.activePages++;
+        try {
+          next.resolve(await this.createPage());
+        } catch (error) {
+          this.activePages--;
+          next.reject(error instanceof Error ? error : new Error(String(error)));
+        }
       }
+    } finally {
+      this.scheduleIdleClose();
     }
   }
 

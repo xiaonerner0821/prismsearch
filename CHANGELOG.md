@@ -12,6 +12,10 @@
 - **在 DeepSeek Harness 上安装 `dsh-plugin-prismsearch` 后 pnpm 一直警告 `Issues with peer dependencies found`**：插件把宿主提供的 `@deepseek-ai/dsh-mcp-client` 声明为必选 peer。这个包由 DSH 的安装目录提供、并不在 profile 的 `node_modules` 里，而 DSH 的 profile 又关闭了 `autoInstallPeers`，所以 pnpm 每次操作都把它报成 `missing peer @deepseek-ai/dsh-mcp-client`（`pnpm peers check` 里写作 missing，而不是版本不匹配）。现在在 `peerDependenciesMeta` 里把它标为 `optional: true`：插件仍把它记作 peer（提醒别再装一份），但缺省时 pnpm 不再警告，也不会尝试自动安装。
 - **声明兼容 DeepSeek Harness 0.3.x**：`peerDependencies` 与 `engines.dsh` 从 `>=0.2.1-rc.2`（或 `>=0.2.1-rc.2 <0.3.0`）改为 `^0.2.1-rc.2 || ^0.3.0-rc.1`。按 semver 规则，预发布版本只有在范围内有同一 `主.次.修订` 元组的预发布比较符时才算匹配，原来的 `>=0.2.1-rc.2 <0.3.0` 因此把 `0.3.0-rc.3` 也排除在外；新范围仍支持 0.2.1-rc.2 起的 0.2.x，并正式覆盖 0.3.0-rc.1 起的 0.3.x（0.4.0 起仍不声明兼容）。0.3.0-rc.4 的 `dsh-mcp-client` 与 `dsh-skill-filesystem` 配置字段（`serverName` / `transport` / `command` / `args` / `env`、`providerName` / `includeDefaultRoots` / `bundledSkillDir`）与该 bundle 使用的一致，插件可正常加载。
 
+### 构建
+
+- 发布流水线的 npm 生产依赖审计 gate 改为 `scripts/audit-gate.mjs`：高危 / 严重告警照常拦截，但对 cheerio 1.2.0 传递依赖里 7 个「上游还没有兼容修复」的告警（domutils 6 条、parse5 1 条，均来自 Node 的 HTML 解析依赖）做显式、写明了移除条件的临时放行，并以 GitHub Actions 警告输出。修复版本（domutils 4.1.2 / parse5 8.1.1）与 cheerio 1.2.0 依赖的 cheerio-select 2.1.0 不兼容；cheerio 与 cheerio-select 的上游 main 已改用新版本但尚未发布到 npm，等新版本发布并升级 cheerio 后删除这些放行项即可。TS Worker 与根目录共用同一个 gate。
+
 ## [0.5.1] - 2026-12-18
 
 ### 修复

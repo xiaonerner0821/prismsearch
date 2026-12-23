@@ -114,9 +114,10 @@ jobs:
           ruff check .
           pytest -q
 
+      # 高危 / 严重告警默认拦截；scripts/audit-gate.mjs 里的 ALLOW 只放行写明原因的上游待修复项
+      # （cheerio 1.2.0 传递依赖的 domutils / parse5 告警，修复版本与 cheerio-select 2.1.0 不兼容）。
       - name: TS Worker 生产依赖审计 gate
-        working-directory: workers/ts-worker
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-gate.mjs workers/ts-worker
       - name: Python Worker 生产锁文件审计 gate
         working-directory: workers/py-worker
         run: |
@@ -124,7 +125,7 @@ jobs:
           python -m pip_audit --require-hashes -r requirements.lock
 
       - name: 依赖审计 gate
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-gate.mjs
 
   # 发布前生成 SBOM，作为构建产物保留，便于审计与回溯
   sbom:

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-prismsearch",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "DeepSeek Harness bundle for PrismSearch: multi-engine web, image & WeChat search plus page/PDF fetching over MCP, no API key required.",
   "license": "Apache-2.0",
   "type": "module",
@@ -42,10 +42,15 @@
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.1-rc.2"
+    "dsh": "^0.2.1-rc.2 || ^0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-mcp-client": ">=0.2.1-rc.2 <0.3.0"
+    "@deepseek-ai/dsh-mcp-client": "^0.2.1-rc.2 || ^0.3.0-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-mcp-client": {
+      "optional": true
+    }
   },
   "dsh": {
     "manifestVersion": 1,

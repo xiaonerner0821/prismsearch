@@ -266,8 +266,12 @@ README 顶部放一段 10～20 秒的演示效果最好，建议内容：在 Cla
 版本号始终与主包相同。`icon.svg`、`LICENSE`、`skills/prismsearch/SKILL.md` 由 `scripts/sync-dsh-plugin.mjs`
 从根目录复制，不要手改；CI 会运行 `--check` 拦截未同步的提交。
 
-`@deepseek-ai/dsh-mcp-client` 声明为 peer：DSH 宿主自带它，插件不得另装一份——
-另装的 rc 版本会被 DSH 的版本兼容检查拒绝加载。
+`@deepseek-ai/dsh-mcp-client` 声明为 peer，并在 `peerDependenciesMeta` 里标为 `optional: true`：DSH 宿主自带它（在 DSH 安装目录里，不在 profile 的 `node_modules` 里），插件不得另装一份——另装的 rc 版本会被 DSH 的版本兼容检查拒绝加载；profile 的 pnpm 关闭了 `autoInstallPeers`，不标 optional 的话 pnpm 每次都会把它报成 `missing peer` 并打印 `Issues with peer dependencies found`，而这不是版本范围的问题。
+peer 范围和 `engines.dsh` 现在写成 `^0.2.1-rc.2 || ^0.3.0-rc.1`。注意 semver 的预发布规则：范围里必须有一段与该预发布版同
+`主.次.修订` 的比较符（`^0.3.0-rc.1` 就覆盖 `0.3.0-rc.N` 与之后的 0.3.x），否则像
+`>=0.2.1-rc.2 <0.3.0` 这样的范围会把 `0.3.0-rc.3` 也排除在外。
+DSH 发布新的大版本时，先对照新版 `@deepseek-ai/dsh-mcp-client` / `dsh-skill-filesystem` 的配置字段，
+再把对应范围加进这两个字段。
 
 ### 首次发布（0.3.2，已完成）
 

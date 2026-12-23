@@ -19,7 +19,7 @@ dsh-plugin-prismsearch
 
 Or ask the agent to install it with the `plugin_manager` tool. Restart DSH if your profile does not hot-reload.
 
-Requirements: Node.js `>=22.19.0` on `PATH` (the server is launched with `npx`). The first start downloads `prismsearch` from npm, so it may take a few seconds.
+Requirements: Node.js `>=22.19.0` on `PATH` (the server is launched with `npx`), and DeepSeek Harness 0.2.1-rc.2 or later 0.2.x, or 0.3.x (0.3.0-rc.1 and on). The first start downloads `prismsearch` from npm, so it may take a few seconds.
 
 ## Optional API keys
 

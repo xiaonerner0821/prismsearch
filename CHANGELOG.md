@@ -5,6 +5,12 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.3] - 2026-12-30
+
+### 修复
+
+- **声明兼容 DeepSeek Harness 0.4.x**：`peerDependencies` 与 `engines.dsh` 从 `^0.2.1-rc.2 || ^0.3.0-rc.1` 扩为 `^0.2.1-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.2`。DSH 0.4.0-rc.2 起版本兼容检查不再接受只声明到 0.3.x 的插件，旧范围会让这个 bundle 被整个跳过。已对照 0.4.0-rc.2 的 `@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-skill-filesystem`：`serverName` / `transport` / `command` / `args` / `env` 与 `providerName` / `includeDefaultRoots` / `bundledSkillDir` 字段未变，bundle 的 cordis 配置无需修改。
+
 ## [0.5.2] - 2026-12-23
 
 ### 修复
